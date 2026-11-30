@@ -17,6 +17,7 @@ import { Button, Field, Notice, Panel, TextInput } from "../../../../ui/kit";
 import { useCanConfigure } from "../../../../ui/me";
 import type { Setting } from "../../../../ui/types";
 import { URL_PREFIX, put } from "../setting-api";
+import { DeskcommCallRequests } from "./deskcomm-call-requests";
 import { McpServers } from "./mcp-servers";
 
 interface Hook {
@@ -138,6 +139,8 @@ export default function IntegrationsSettings() {
       </Panel>
       {/* Os servidores MCP são só de quem administra: a leitura também, porque mostra destino e uso. */}
       {canConfigure ? <McpServers /> : null}
+      {/* A chave do pedido de ligação do CRM é credencial: só quem administra vê e mexe. */}
+      {canConfigure ? <DeskcommCallRequests /> : null}
     </div>
   );
 }

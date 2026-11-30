@@ -19,6 +19,7 @@ export * from "./storable";
 export * from "./follow-ups";
 export * from "./inbound-limit";
 export * from "./installation";
+export * from "./integration-keys";
 export * from "./invites";
 export * from "./ivr";
 export * from "./limits";

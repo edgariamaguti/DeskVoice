@@ -168,6 +168,13 @@ export function describe(entry: Entry, t: PrivacyDictionary, locale: Locale): st
       return fill(t.history.organization_suspended, { reason: typeof p.reason === "string" ? p.reason : "", n: typeof p.canceled_tasks === "number" ? p.canceled_tasks : 0 });
     case "organization_reactivated":
       return fill(t.history.organization_reactivated, { n: typeof p.canceled_tasks === "number" ? p.canceled_tasks : 0 });
+    // A chave dos pedidos de ligação do CRM (registro 0023): quem criou, trocou ou desligou.
+    case "integration_key_created":
+      return fill(t.history.integration_key_created, { who });
+    case "integration_key_rotated":
+      return fill(t.history.integration_key_rotated, { who });
+    case "integration_key_disabled":
+      return fill(t.history.integration_key_disabled, { who });
   }
 }
 

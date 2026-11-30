@@ -107,6 +107,7 @@ export function organizationFactories(nextAccount: () => string): Record<string,
     }),
     // Inserida pelo papel de sistema: a organização não escreve aqui (`SYSTEM_WRITTEN_TABLES`).
     organization_limits: (organization_id) => ({ organization_id, max_trunks: 2, max_agents: 5 }),
+    integration_keys: (organization_id) => ({ organization_id, kind: "deskcomm_call_requests", secret_enc: "v1:aa:bb:cc", enabled: true, created_at: at }),
   };
 }
 
