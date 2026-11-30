@@ -38,7 +38,7 @@ A Fábrica pede que a ausência seja uma linha escrita, e não um esquecimento.
 |---|---|---|
 | "Esqueci a senha" por e-mail | Exigiria servidor de e-mail, que é a configuração que mais falhou no produto irmão | Redefinição de dentro do servidor. Recuperação por e-mail pode entrar como opção, ligada pela tela, para quem configurar o envio |
 | Segundo fator **[dono]** | Não foi pedido, e cadastro mal feito de segundo fator tranca o dono para fora | Não há. Padrão enquanto o dono não decidir: fica fora desta versão e entra no roadmap como opcional, desligado de fábrica |
-| Token de API de entrada **[dono]** | O produto ainda não tem API pública para terceiros | Não há. Padrão: nasce junto com a primeira integração que precisar dele (o conector com o DeskcommCRM) |
+| Token de API de entrada **[dono]** | O produto ainda não tem API pública para terceiros | Não há. Padrão: nasce junto com a primeira integração que precisar dele (o conector com o DeskcommCRM). Proposta na [`0023`](0023-ligacao-pedida-pela-propria-pessoa.md): uma chave por organização, que só pede ligação |
 | Login com Google ou outro provedor | Exige cadastro num terceiro e configuração de endereço de retorno: é o oposto de "não configura nada" | Não há. Pode entrar como opcional |
 | Várias empresas escolhidas no login **[dono]** | A tela opera uma organização por instalação (registro `0006`) | Não há. Decisão do dono, junto com a multiempresa na tela |
 | Limite de login que sobrevive a reinício | O limite vive na memória do processo do painel | Reiniciar o painel zera a contagem. Está em "Limites conhecidos" |

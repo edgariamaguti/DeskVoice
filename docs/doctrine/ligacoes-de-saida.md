@@ -90,6 +90,8 @@ volume é exatamente o que os limites existem para impedir.
 
 A religação de uma ligação **recebida** que caiu antes de terminar também cabe. Ela não é discador: não parte de lista, e cada religação nasce de uma ligação que a própria pessoa fez. É no máximo uma por ligação e uma por número a cada 24 horas, sempre pela checagem, dentro da janela do dia, sem ser empurrada para a próxima. Religação nunca gera religação.
 
+O retorno pedido pela própria pessoa, por um formulário que registra o consentimento, também cabe, pelo mesmo caminho e com os limites desta seção. Cada pedido é de um número só e nasce de uma integração com chave própria. A integração recusa o pedido sem o consentimento declarado e guarda na linha do tempo o campo, o valor e o texto aceito. São no máximo um pedido por número a cada 24 horas e uma tentativa por pedido. O pedido que não vira ligação em 15 minutos, ou que chega fora da janela, vira pendência e não é empurrado para depois. O desenho está na [decisão 0023](../decisions/0023-ligacao-pedida-pela-propria-pessoa.md).
+
 A transferência para uma pessoa da equipe não é ligação de saída. É a mesma ligação, já em curso: disca o número da própria equipe, configurado pela organização, enquanto quem está na linha espera. Por isso não passa pela checagem, nem pela política nem pela trava da administração da instalação. Ela não serve de discador porque não escolhe destino: o número é fixo no agente ou na opção da URA, e ela só acontece quando o atendimento termina.
 
 ## O que o projeto não faz por você
