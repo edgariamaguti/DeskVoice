@@ -185,6 +185,8 @@ const timeline = {
       engines: { "openai-realtime": "OpenAI Realtime", "gemini-live": "Gemini Live", simulated: "o motor simulado" } as Record<string, string>,
     },
     call_refused: "Chamada recusada",
+    call_request: "Ligação pedida pelo DeskcommCRM",
+    call_request_body: "A pessoa pediu contato em {at}. Consentimento lido: {field} = {value}.",
     voicemail_left: "Recado gravado",
     voicemail_none: "Caixa postal atendeu, sem recado",
     voicemail_none_body: "Quem ligou não falou depois do aviso: nenhum recado ficou gravado.",

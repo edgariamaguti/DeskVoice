@@ -2,7 +2,7 @@ import type { DeskcommIntegrationDictionary } from "../pt-BR/deskcomm-integratio
 
 const deskcommIntegration: DeskcommIntegrationDictionary = {
   title: "Call requests from DeskcommCRM",
-  lead: "A DeskcommCRM automation can ask the agent to call someone who has just filled in a form. This key is the secret that signs each request. In this version the key is already checked, but a request does not become a call yet.",
+  lead: "A DeskcommCRM automation can ask the agent to call someone who has just filled in a form. This key is the secret that signs each request. An accepted request becomes a call right away, always through the outbound call check: calling hours, do-not-call list and caps.",
   none: "No key created.",
   create: "Create key",
   rotate: "Replace key",

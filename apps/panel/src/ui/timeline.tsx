@@ -457,6 +457,20 @@ export function Timeline({
         const line = [measured, guardTurns > 0 ? guard : ""].filter(Boolean).join(" ");
         return { ...base, tone: "neutral", icon: ClockCountdown, body: <Quiet>{line}</Quiet> };
       }
+      case "call_request":
+        // O que autorizou a ligação (registro 0023): a hora do pedido, o campo e o valor lidos. Nada do CRM.
+        return {
+          ...base,
+          tone: "accent",
+          icon: PhoneOutgoing,
+          body: (
+            <Card tone="accent" title={e.call_request}>
+              <p className="text-muted">
+                {fill(e.call_request_body, { at: text(p.requestedAt) === "" ? "" : formatDateTime(text(p.requestedAt), locale), field: text(p.consentField), value: text(p.consentValue) })}
+              </p>
+            </Card>
+          ),
+        };
       case "call_refused":
         return {
           ...base,

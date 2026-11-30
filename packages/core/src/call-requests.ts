@@ -1,5 +1,9 @@
-import { recordOrgEvent } from "./events";
+import { CALL_BACK_FAILED_REASON, type CallBackRefusalCode } from "./call-backs";
+import { lockCall } from "./erasures";
+import { recordEvent, recordOrgEvent } from "./events";
+import { createFollowUp } from "./follow-ups";
 import { toE164 } from "./phone";
+import { spokenLanguageOf, type SpokenLanguage } from "./spoken-language";
 import type { Db, OrgQuery } from "./types";
 import { withSystem } from "./with-org";
 
@@ -174,4 +178,109 @@ export async function dueCallRequests(db: Db, limit: number): Promise<Array<{ id
     q.many<{ id: string; organization_id: string }>("select id, organization_id from call_requests where status = 'due' order by due_at, id limit $1", [limit]),
   );
   return rows.map((row) => ({ id: row.id, organizationId: row.organization_id }));
+}
+
+/**
+ * A linha fixa somada às instruções do agente quando a ligação nasceu de um pedido (`calls.call_request_id`
+ * não nulo), na língua do agente. Nada do CRM entra por aqui (registro 0022): o agente sabe só que está
+ * retornando um pedido de contato.
+ */
+export const CALL_REQUEST_INSTRUCTION: Record<SpokenLanguage, string> = {
+  "pt-BR": "Esta é uma ligação de retorno: a pessoa pediu contato pelo formulário da empresa há poucos minutos. Apresente-se, diga que está retornando o pedido dela e pergunte como pode ajudar.",
+  en: "This is a return call: the person asked to be contacted through the company form a few minutes ago. Introduce yourself, say that you are following up on their request, and ask how you can help.",
+  es: "Esta es una llamada de retorno: la persona pidió contacto por el formulario de la empresa hace pocos minutos. Preséntese, diga que está respondiendo a su pedido y pregunte cómo puede ayudar.",
+};
+
+/** A linha do pedido na língua de um agente (`agents.language`, texto livre como `en-US`). */
+export const callRequestInstruction = (agentLanguage: unknown): string => CALL_REQUEST_INSTRUCTION[spokenLanguageOf(agentLanguage)];
+
+/** Uma linha de `call_requests`, como o processo de voz e a revisão a leem. */
+export interface CallRequestRow {
+  id: string;
+  agent_id: string | null;
+  to_e164: string | null;
+  delivery_id: string;
+  consent_field: string | null;
+  consent_value: string | null;
+  requested_at: Date;
+  due_at: Date;
+  status: CallRequestStatus;
+  result_call_id: string | null;
+}
+export const CALL_REQUEST_COLUMNS = "id, agent_id, to_e164, delivery_id, consent_field, consent_value, requested_at, due_at, status, result_call_id";
+
+/** Os códigos que a discagem pode dar ao pedido: os da política, os de antes da chamada e a falha de originar. */
+export type CallRequestDialRefusal = Exclude<CallBackRefusalCode, "invalid_number">;
+
+export const CALL_REQUEST_FAILED_PHRASE = "o pedido de ligação do CRM não virou ligação";
+export const callRequestFailedTitle = (caller: string, reason: keyof typeof CALL_BACK_FAILED_REASON): string =>
+  `Retornar para ${caller}: ${CALL_REQUEST_FAILED_PHRASE}: ${CALL_BACK_FAILED_REASON[reason]}`;
+export const CALL_REQUEST_FAILED_DETAILS =
+  "Aberta pelo pedido de ligação do DeskcommCRM: a pessoa pediu contato pelo formulário, e a ligação não aconteceu. Veja a linha do tempo da ligação.";
+
+/** O que aconteceu com o pedido, para `settleCallRequest`. */
+export type CallRequestOutcome =
+  | { action: "placed"; callId: string }
+  | { action: "refused"; refusalCode: CallRequestDialRefusal; callId?: string }
+  | { action: "expired" }
+  | { action: "answered"; callId: string }
+  | { action: "not_answered"; callId: string };
+
+/**
+ * Grava o desfecho do pedido, na transação de `q`, que já segura a linha de `call_requests`:
+ *
+ * - `placed`: a linha vira `placed` com a chamada, e a linha do tempo da chamada ganha `call_request`,
+ *   com o que autorizou a ligação (a entrega, o campo e o valor lidos, a hora do pedido);
+ * - `refused`: a linha vira `refused` com o código. Se a chamada existe (recusa da política, ou falha
+ *   de originar), ela também ganha `call_request`, e a pendência "Retornar para" é aberta nela, menos
+ *   para `do_not_call`;
+ * - `expired`: a linha vira `expired`, sem discar. Não há chamada onde abrir pendência: o pedido fica
+ *   com o estado, para a tela;
+ * - `answered`: fim;
+ * - `not_answered`: a pendência "Retornar para" na chamada. Uma tentativa por pedido: não há outra.
+ *
+ * A pendência é uma por chamada (`source = 'review_call'`, a mesma regra do supervisor). Chamada apagada
+ * a pedido do titular não recebe pendência: ela traria o número de volta.
+ */
+export async function settleCallRequest(q: OrgQuery, row: CallRequestRow, outcome: CallRequestOutcome, now: Date): Promise<void> {
+  if (outcome.action === "placed") {
+    await q.exec("update call_requests set status = 'placed', result_call_id = $2 where id = $1", [row.id, outcome.callId]);
+    await recordRequestEvent(q, row, outcome.callId, now);
+    return;
+  }
+  if (outcome.action === "refused") {
+    await q.exec("update call_requests set status = 'refused', refusal_code = $2, result_call_id = $3 where id = $1", [row.id, outcome.refusalCode, outcome.callId ?? null]);
+    if (outcome.callId === undefined) return;
+    await recordRequestEvent(q, row, outcome.callId, now);
+    if (outcome.refusalCode !== "do_not_call") await openFollowUp(q, row, outcome.callId, outcome.refusalCode, now);
+    return;
+  }
+  if (outcome.action === "expired") {
+    await q.exec("update call_requests set status = 'expired' where id = $1", [row.id]);
+    return;
+  }
+  if (outcome.action === "not_answered") await openFollowUp(q, row, outcome.callId, "not_answered", now);
+}
+
+async function recordRequestEvent(q: OrgQuery, row: CallRequestRow, callId: string, now: Date): Promise<void> {
+  await recordEvent(
+    q,
+    callId,
+    "call_request",
+    { callRequestId: row.id, deliveryId: row.delivery_id, consentField: row.consent_field, consentValue: row.consent_value, requestedAt: row.requested_at.toISOString() },
+    now,
+  );
+}
+
+async function openFollowUp(q: OrgQuery, row: CallRequestRow, callId: string, reason: keyof typeof CALL_BACK_FAILED_REASON, now: Date): Promise<void> {
+  const { erased } = await lockCall(q, callId);
+  if (erased) return;
+  const call = await q.one<{ to: string | null }>("select to_e164 as to from calls where id = $1", [callId]);
+  if (!call?.to) return;
+  if (await q.one("select 1 from follow_ups where call_id = $1 and source = 'review_call'", [callId])) return;
+  await createFollowUp(
+    q,
+    { callId, agentId: row.agent_id, title: callRequestFailedTitle(call.to, reason), details: CALL_REQUEST_FAILED_DETAILS, dueAt: now, origin: { source: "review_call", case: "call_request_failed" } },
+    now,
+  );
 }

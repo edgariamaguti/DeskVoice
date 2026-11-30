@@ -2,7 +2,7 @@ import type { DeskcommIntegrationDictionary } from "../pt-BR/deskcomm-integratio
 
 const deskcommIntegration: DeskcommIntegrationDictionary = {
   title: "Pedidos de llamada de DeskcommCRM",
-  lead: "Una automatización de DeskcommCRM puede pedir que el agente llame a quien acaba de completar un formulario. Esta clave es el secreto que firma cada pedido. En esta versión la clave ya se verifica, pero el pedido todavía no se convierte en llamada.",
+  lead: "Una automatización de DeskcommCRM puede pedir que el agente llame a quien acaba de completar un formulario. Esta clave es el secreto que firma cada pedido. El pedido aceptado se convierte en llamada de inmediato, siempre por la verificación de las llamadas salientes: horario, lista de no llamar y topes.",
   none: "Ninguna clave creada.",
   create: "Crear clave",
   rotate: "Cambiar clave",

@@ -183,6 +183,8 @@ const timeline: TimelineDictionary = {
       engines: { "openai-realtime": "OpenAI Realtime", "gemini-live": "Gemini Live", simulated: "the simulated engine" } as Record<string, string>,
     },
     call_refused: "Call refused",
+    call_request: "Call requested by DeskcommCRM",
+    call_request_body: "The person asked to be contacted on {at}. Consent read: {field} = {value}.",
     voicemail_left: "Message recorded",
     voicemail_none: "Voicemail answered, no message",
     voicemail_none_body: "The caller did not speak after the notice: no message was recorded.",

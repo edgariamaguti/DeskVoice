@@ -23,8 +23,14 @@ export type OutboundResult = { callId: string } | { code: string; message: strin
  * seção 3.6): a chamada nasce com `calls.call_back_of` no mesmo insert, e a política é conferida aqui,
  * na hora de discar, como em qualquer ligação de saída. Só o processo de voz passa o campo
  * (`call-backs.ts`); a API interna não o aceita.
+ *
+ * `callRequestId` é o pedido de ligação do DeskcommCRM (registro 0023): a chamada nasce com
+ * `calls.call_request_id`, pela mesma checagem. Só o processo de voz passa o campo (`call-requests.ts`).
  */
-export async function startOutboundCall(deps: OutboundDeps, input: { organizationId: string; agentId: string; toE164: string; callBackOf?: string }): Promise<OutboundResult> {
+export async function startOutboundCall(
+  deps: OutboundDeps,
+  input: { organizationId: string; agentId: string; toE164: string; callBackOf?: string; callRequestId?: string },
+): Promise<OutboundResult> {
   const { db, ari, clock, log } = deps;
   const to = toE164(input.toE164);
   if (!to) return { code: "invalid_number", message: "The destination is not a valid phone number." };
@@ -47,9 +53,21 @@ export async function startOutboundCall(deps: OutboundDeps, input: { organizatio
 
     const decision = await checkOutboundAllowed(q, to, clock, { id: trunk.id, e164: trunk.caller_id_e164 });
     const call = await q.one<{ id: string }>(
-      `insert into calls (organization_id, agent_id, direction, channel, trunk_id, from_e164, to_e164, status, end_reason, started_at, ended_at, call_back_of)
-       values ($1, $2, 'outbound', 'phone', $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
-      [input.organizationId, input.agentId, trunk.id, trunk.caller_id_e164, to, decision.allowed ? "ringing" : "refused", decision.allowed ? null : decision.code, clock.now(), decision.allowed ? null : clock.now(), input.callBackOf ?? null],
+      `insert into calls (organization_id, agent_id, direction, channel, trunk_id, from_e164, to_e164, status, end_reason, started_at, ended_at, call_back_of, call_request_id)
+       values ($1, $2, 'outbound', 'phone', $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
+      [
+        input.organizationId,
+        input.agentId,
+        trunk.id,
+        trunk.caller_id_e164,
+        to,
+        decision.allowed ? "ringing" : "refused",
+        decision.allowed ? null : decision.code,
+        clock.now(),
+        decision.allowed ? null : clock.now(),
+        input.callBackOf ?? null,
+        input.callRequestId ?? null,
+      ],
     );
     if (!call) throw new Error("Outbound call was not created");
     if (!decision.allowed) {

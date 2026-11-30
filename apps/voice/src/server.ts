@@ -6,6 +6,7 @@ import { createApprovalWaiter } from "./approvals";
 import type { AriClient, AriEvent } from "./ari";
 import { AsteriskCalls } from "./asterisk-transport";
 import { startCallBacks } from "./call-backs";
+import { startCallRequests } from "./call-requests";
 import { startAudioSocketServer } from "./audiosocket";
 import { startCallSession, stopRecordingOfLiveCall, type CallSession, type CallSessionDeps } from "./call-session";
 import { handleInbound } from "./inbound";
@@ -277,6 +278,9 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
   // A religação da ligação que caiu: escuta o canal `call_backs` e varre o que ficou `due`. Disca só
   // por `startOutboundCall`, com a política conferida na hora de discar (`call-backs.ts`).
   const callBacks = await startCallBacks({ db, ari, clock, calls, log, schedule: deps.schedule });
+  // O pedido de ligação do DeskcommCRM (registro 0023): escuta o canal `call_requests` e varre o que
+  // ficou `due`. Disca só por `startOutboundCall`, com a política conferida na hora (`call-requests.ts`).
+  const callRequests = await startCallRequests({ db, ari, clock, calls, log, schedule: deps.schedule });
 
   return {
     audioSocketPort: audioSocket.port,
@@ -288,6 +292,7 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
       stopRefresh();
       stopUnpair();
       await callBacks.close();
+      await callRequests.close();
       ari.close();
       whatsappCalls.close();
       await api.close();

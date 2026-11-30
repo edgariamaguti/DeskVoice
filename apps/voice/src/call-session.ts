@@ -4,6 +4,7 @@ import {
   CALLER_MEMORY_AGENT_SETTING,
   callerMemoryAgentOf,
   callBackInstruction,
+  callRequestInstruction,
   callRecordingOf,
   decryptSecret,
   enqueueTask,
@@ -2020,8 +2021,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   async function run(): Promise<void> {
     const first = (await q.one<AgentRow>(`select ${AGENT_COLUMNS} from agents where id = $1`, [agentId])) ?? undefined;
     agent = first;
-    const call = await q.one<{ direction: "inbound" | "outbound"; from_e164: string | null; to_e164: string | null; call_back_of: string | null }>(
-      "select direction, from_e164, to_e164, call_back_of from calls where id = $1",
+    const call = await q.one<{ direction: "inbound" | "outbound"; from_e164: string | null; to_e164: string | null; call_back_of: string | null; call_request_id: string | null }>(
+      "select direction, from_e164, to_e164, call_back_of, call_request_id from calls where id = $1",
       [callId],
     );
     if (!first || !call) throw new Error(`Agent ${agentId} or call ${callId} not found in organization ${organizationId}`);
@@ -2046,8 +2047,9 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     // A religação da ligação que caiu (desenho 2026-11-16-follow-up-da-ligacao-que-caiu, seção 3.6): uma
     // linha fixa, na língua do agente, somada às instruções. Nada da conversa anterior entra por aqui.
     const ownInstructions = overrides?.instructions ?? first.instructions;
-    const baseInstructions =
-      call.call_back_of !== null && !ownInstructions.startsWith(SIMULATED_PREFIX) ? `${ownInstructions}\n\n${callBackInstruction(first.language)}` : ownInstructions;
+    // O pedido de ligação do DeskcommCRM (registro 0023) ganha a sua linha, também sem nada do CRM.
+    const returnLine = call.call_back_of !== null ? callBackInstruction(first.language) : call.call_request_id !== null ? callRequestInstruction(first.language) : null;
+    const baseInstructions = returnLine !== null && !ownInstructions.startsWith(SIMULATED_PREFIX) ? `${ownInstructions}\n\n${returnLine}` : ownInstructions;
     // A memória do número no agente (registro 0020, item 4): só com a chave da organização ligada, em
     // qualquer direção. Lida uma vez, antes do motor, como a gravação; desligada, nada é lido, e as
     // instruções são as de antes, byte a byte. O roteiro do motor simulado não recebe bloco (ele

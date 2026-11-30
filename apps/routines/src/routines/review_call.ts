@@ -1,4 +1,4 @@
-import { CALL_BACK_COLUMNS, CALL_BACK_INTERVAL_MINUTES, CALLER_MESSAGE_ORG_PER_DAY, CALLER_MESSAGE_ORG_PER_HOUR, callerMessageBlock, createFollowUp, dropFollowUpDefaultMessage, enqueueTask, lockCall, OPEN_TURNS, organizationLimits, recordEvent, scheduleCallBack, settleCallBack, spendCapReached, withOrg, type CallBackRow, type DropFollowUpMode, type OpenTurn, type OrgQuery } from "@deskvoice/core";
+import { CALL_BACK_COLUMNS, CALL_BACK_INTERVAL_MINUTES, CALL_REQUEST_COLUMNS, settleCallRequest, type CallRequestRow, CALLER_MESSAGE_ORG_PER_DAY, CALLER_MESSAGE_ORG_PER_HOUR, callerMessageBlock, createFollowUp, dropFollowUpDefaultMessage, enqueueTask, lockCall, OPEN_TURNS, organizationLimits, recordEvent, scheduleCallBack, settleCallBack, spendCapReached, withOrg, type CallBackRow, type DropFollowUpMode, type OpenTurn, type OrgQuery } from "@deskvoice/core";
 import type { Routine } from "../types";
 
 /**
@@ -310,6 +310,21 @@ async function reviewCallBack(q: OrgQuery, callId: string, originCallId: string,
   return "call_back_result";
 }
 
+/**
+ * A revisão de uma ligação que nasceu de um pedido do DeskcommCRM (registro 0023, fatia 3b). Uma
+ * tentativa por pedido: atendida é o fim; não atendida abre a pendência "Retornar para" nesta chamada,
+ * pela `settleCallRequest`. A seção 2 (a ligação que caiu) não vale aqui: o pedido não gera religação.
+ */
+async function reviewCallRequest(q: OrgQuery, callId: string, callRequestId: string, now: Date): Promise<ReviewResult> {
+  const row = await q.one<CallRequestRow>(`select ${CALL_REQUEST_COLUMNS} from call_requests where id = $1 for no key update`, [callRequestId]);
+  if (!row || row.status !== "placed" || row.result_call_id !== callId) return "skipped";
+  const answered = await q.one<{ answered: boolean }>("select exists (select 1 from call_events where call_id = $1 and kind = 'call_answered') as answered", [callId]);
+  if (answered?.answered) return "call_request_result";
+  if (await q.one("select 1 from follow_ups where call_id = $1 and source = 'review_call'", [callId])) return "already_reviewed";
+  await settleCallRequest(q, row, { action: "not_answered", callId }, now);
+  return "call_request_result";
+}
+
 const openTurnOf = (value: unknown): OpenTurn | null => (OPEN_TURNS as readonly unknown[]).includes(value) ? (value as OpenTurn) : null;
 
 /**
@@ -317,9 +332,10 @@ const openTurnOf = (value: unknown): OpenTurn | null => (OPEN_TURNS as readonly 
  * que teria acontecido. `messaged`: a mensagem para quem ligou entrou na fila de avisos.
  * `do_not_call`: o número está na lista de não ligar, e nada saiu nem foi aberto.
  * `call_back_scheduled`: a religação foi agendada. `call_back_result`: a chamada era uma religação, e o
- * resultado foi gravado na original.
+ * resultado foi gravado na original. `call_request_result`: a chamada nasceu de um pedido do CRM, e o
+ * desfecho dele foi gravado.
  */
-export type ReviewResult = "opened" | "no_case" | "skipped" | "already_reviewed" | "simulated" | "messaged" | "do_not_call" | "call_back_scheduled" | "call_back_result";
+export type ReviewResult = "opened" | "no_case" | "skipped" | "already_reviewed" | "simulated" | "messaged" | "do_not_call" | "call_back_scheduled" | "call_back_result" | "call_request_result";
 
 /**
  * Revê uma chamada e abre a pendência, se for o caso, na transação de `q`.
@@ -343,9 +359,10 @@ export async function reviewCall(q: OrgQuery, callId: string, now: Date): Promis
     language: string | null;
     organization: string;
     call_back_of: string | null;
+    call_request_id: string | null;
     ended_at: Date | null;
   }>(
-    `select c.agent_id, c.channel, c.direction, c.erased_at is not null as erased, c.end_reason, c.call_back_of, c.ended_at,
+    `select c.agent_id, c.channel, c.direction, c.erased_at is not null as erased, c.end_reason, c.call_back_of, c.call_request_id, c.ended_at,
             case when c.direction = 'outbound' then c.to_e164 else c.from_e164 end as caller,
             a.drop_follow_up as mode, a.drop_follow_up_message as message, a.language, o.name as organization
        from calls c join organizations o on o.id = c.organization_id left join agents a on a.id = c.agent_id
@@ -357,6 +374,8 @@ export async function reviewCall(q: OrgQuery, callId: string, now: Date): Promis
   if (!call) return "skipped";
   // Religação nunca gera religação: a revisão dela não aplica a seção 2, só grava o resultado na original.
   if (call.call_back_of !== null) return reviewCallBack(q, callId, call.call_back_of, now);
+  // O pedido do CRM também não aplica a seção 2: grava o desfecho dele e para.
+  if (call.call_request_id !== null) return reviewCallRequest(q, callId, call.call_request_id, now);
   if (call.erased) return "skipped";
   // O modo do agente que atendeu (`calls.agent_id`), e não a soma dos agentes por onde a ligação
   // passou. Agente apagado depois da ligação vale `off`, o de antes.

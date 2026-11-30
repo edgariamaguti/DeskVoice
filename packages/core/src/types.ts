@@ -72,6 +72,8 @@ export const CALL_EVENT_KINDS = [
   "analyst_guidance_leaked",
   "drop_follow_up",
   "drop_follow_up_result",
+  // A ligação nasceu de um pedido do DeskcommCRM (registro 0023): o que autorizou, sem dado do CRM.
+  "call_request",
   "ivr_started",
   "ivr_option_chosen",
   "ivr_no_choice",
