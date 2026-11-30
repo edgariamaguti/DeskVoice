@@ -466,7 +466,7 @@ export function Timeline({
           body: (
             <Card tone="accent" title={e.call_request}>
               <p className="text-muted">
-                {fill(e.call_request_body, { at: text(p.requestedAt) === "" ? "" : formatDateTime(text(p.requestedAt), locale), field: text(p.consentField), value: text(p.consentValue) })}
+                {fill(e.call_request_body, { at: text(p.requestedAt) === "" ? "" : formatDateTime(text(p.requestedAt), locale), field: text(p.consentField), value: text(p.consentValue), version: typeof p.consentTextVersion === "number" ? p.consentTextVersion : "?" })}
               </p>
             </Card>
           ),

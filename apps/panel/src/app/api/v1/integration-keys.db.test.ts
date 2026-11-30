@@ -53,7 +53,7 @@ async function send(id: string, request: Request): Promise<{ status: number; cod
 describe("a chave pela tela", () => {
   it("o admin cria, vê sem o segredo e troca; o segredo aparece só na criação e na troca", async () => {
     const { admin } = await scene("tela");
-    expect((await call(read, { cookie: admin.cookie })).data).toEqual({ key: null, settings: { agentId: null, consentField: null, consentValue: null }, url: null, publicAddress: true });
+    expect((await call(read, { cookie: admin.cookie })).data).toEqual({ key: null, settings: { agentId: null, consentField: null, consentValue: null, consentText: null, consentTextVersion: null }, url: null, publicAddress: true });
 
     const created = await call(issue, { method: "POST", cookie: admin.cookie });
     expect(created.status).toBe(200);
@@ -124,7 +124,7 @@ describe("a rota pública", () => {
     const { org, admin } = await scene("aceito");
     const { key, secret } = (await call(issue, { method: "POST", cookie: admin.cookie })).data as Issued;
     const agentId = await withOrg(panel.app, org, async (q) => (await q.one<{ id: string }>("insert into agents (organization_id, name, engine) values ($1, 'Ava', 'simulated') returning id", [q.organizationId]))?.id ?? "");
-    const saved = await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId, consentField: "custom_disclaimer_tcpa", consentValue: "true" } });
+    const saved = await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId, consentField: "custom_disclaimer_tcpa", consentValue: "true", consentText: "I agree to be called and texted about my estimate." } });
     expect(saved.status).toBe(200);
     const body = JSON.stringify({ event: "lead.created", data: { lead: { id: "lead-9", custom_fields: { custom_disclaimer_tcpa: "true" } }, contact: { id: "contact-9", phone_number: "+14155550100" } } });
     const deliveryId = randomUUID();
@@ -138,11 +138,11 @@ describe("a rota pública", () => {
 
   it("as regras do agente e do consentimento: só o admin grava, os três juntos e um agente desta organização", async () => {
     const { admin, operator } = await scene("regras");
-    expect((await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId: null, consentField: null, consentValue: null } })).code).toBe("no_key");
+    expect((await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId: null, consentField: null, consentValue: null, consentText: null } })).code).toBe("no_key");
     await call(issue, { method: "POST", cookie: admin.cookie });
-    expect((await call(saveSettings, { method: "PUT", cookie: operator.cookie, body: { agentId: null, consentField: null, consentValue: null } })).status).toBe(403);
-    expect((await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId: null, consentField: "x", consentValue: null } })).code).toBe("validation_error");
-    expect((await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId: randomUUID(), consentField: "x", consentValue: "true" } })).code).toBe("agent_not_found");
+    expect((await call(saveSettings, { method: "PUT", cookie: operator.cookie, body: { agentId: null, consentField: null, consentValue: null, consentText: null } })).status).toBe(403);
+    expect((await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId: null, consentField: "x", consentValue: null, consentText: null } })).code).toBe("validation_error");
+    expect((await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId: randomUUID(), consentField: "x", consentValue: "true", consentText: "I agree to be called and texted about my estimate." } })).code).toBe("agent_not_found");
   });
 
   it("corpo que não é JSON é recusado antes de gravar", async () => {

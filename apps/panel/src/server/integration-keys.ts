@@ -1,4 +1,5 @@
 import {
+  CONSENT_TEXT_MAX,
   callRequestSettings,
   disableIntegrationKey,
   findIntegrationKeyForRequest,
@@ -9,7 +10,7 @@ import {
   verifyDeliverySignature,
   withOrg,
   type CallRequestResult,
-  type CallRequestSettings,
+  type CallRequestSettingsView,
   type IntegrationKeyView,
   type OrgQuery,
   type SignatureRefusal,
@@ -37,7 +38,7 @@ export function callRequestsUrl(publicUrl: string, id: string): string {
 export interface DeskcommIntegrationView {
   key: IntegrationKeyView | null;
   /** O agente que liga e a regra do consentimento. Sem os três, todo pedido é recusado. */
-  settings: CallRequestSettings;
+  settings: CallRequestSettingsView;
   /** Nulo enquanto não há chave: o endereço leva o `id` dela. */
   url: string | null;
   /** O CRM manda pela internet: um endereço que não é https não chega a ele, ou chega sem proteção. */
@@ -81,14 +82,18 @@ async function rawBody(request: Request): Promise<string> {
   return text;
 }
 
-/** O agente e a regra do consentimento, como a tela grava. Os três juntos, ou os três vazios. */
+/** O agente, a regra e o texto do consentimento, como a tela grava. Os quatro juntos, ou os quatro vazios. */
 export const settingsBody = z
   .object({
     agentId: z.uuid().nullable(),
     consentField: z.string().trim().min(1).max(100).nullable(),
     consentValue: z.string().trim().min(1).max(100).nullable(),
+    consentText: z.string().trim().min(1).max(CONSENT_TEXT_MAX).nullable(),
   })
-  .refine((body) => [body.agentId, body.consentField, body.consentValue].every((v) => v === null) || [body.agentId, body.consentField, body.consentValue].every((v) => v !== null), "agentId, consentField and consentValue go together");
+  .refine((body) => {
+    const fields = [body.agentId, body.consentField, body.consentValue, body.consentText];
+    return fields.every((v) => v === null) || fields.every((v) => v !== null);
+  }, "agentId, consentField, consentValue and consentText go together");
 
 export async function saveDeskcommSettings(q: OrgQuery, deps: ServerDeps, session: Session, body: z.output<typeof settingsBody>): Promise<DeskcommIntegrationView> {
   if (body.agentId !== null && !(await q.one("select 1 from agents where id = $1", [body.agentId]))) throw new ApiError(400, "agent_not_found", "This agent does not exist in this organization.");

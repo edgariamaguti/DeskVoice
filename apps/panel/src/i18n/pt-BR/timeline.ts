@@ -186,7 +186,7 @@ const timeline = {
     },
     call_refused: "Chamada recusada",
     call_request: "Ligação pedida pelo DeskcommCRM",
-    call_request_body: "A pessoa pediu contato em {at}. Consentimento lido: {field} = {value}.",
+    call_request_body: "A pessoa pediu contato em {at}. Consentimento lido: {field} = {value}, texto aceito na versão {version}.",
     voicemail_left: "Recado gravado",
     voicemail_none: "Caixa postal atendeu, sem recado",
     voicemail_none_body: "Quem ligou não falou depois do aviso: nenhum recado ficou gravado.",

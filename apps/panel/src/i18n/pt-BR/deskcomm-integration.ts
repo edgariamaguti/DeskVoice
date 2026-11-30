@@ -20,6 +20,20 @@ const deskcommIntegration = {
   rotateYes: "Trocar agora",
   disableConfirm: "Desligar recusa todo pedido que chegar, mesmo bem assinado. Para religar, troque a chave.",
   disableYes: "Desligar agora",
+  rulesTitle: "Quem liga e com que consentimento",
+  rulesLead: "O pedido só vira ligação se o lead trouxer o campo abaixo com o valor que conta como sim. O DeskVoice não vê o formulário: ele recusa o pedido sem o consentimento declarado e guarda qual campo leu, que valor veio e qual texto a pessoa tinha aceitado.",
+  agent: "Agente que liga",
+  agentNone: "Escolha um agente",
+  consentField: "Campo do consentimento no lead",
+  consentFieldHint: "No DeskcommCRM, a caixa de um formulário de anúncio da Meta chega como custom_disclaimer_ seguido da chave da caixa.",
+  consentFieldPlaceholder: "custom_disclaimer_",
+  consentValue: "Valor que conta como sim",
+  consentText: "Texto que a pessoa aceitou",
+  consentTextHint: "Cole exatamente como aparece no formulário. Cada mudança vira uma versão nova, e as anteriores ficam guardadas.",
+  consentTextVersion: "Versão em vigor: {version}",
+  saveRules: "Salvar",
+  rulesMissing: "Sem o agente, o campo, o valor e o texto, todo pedido é recusado.",
+  notLegalAdvice: "Qual texto serve, e se ele basta para ligação com voz de IA no país de quem recebe, é de quem opera. O DeskVoice não interpreta a lei.",
 };
 
 export default deskcommIntegration;

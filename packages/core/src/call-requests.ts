@@ -32,12 +32,25 @@ export type CallRequestStatus = "due" | "placed" | "refused" | "expired" | "canc
 export const CALL_REQUEST_ARRIVAL_REFUSALS = ["not_configured", "no_consent", "invalid_number", "recently_requested"] as const;
 export type CallRequestArrivalRefusal = (typeof CALL_REQUEST_ARRIVAL_REFUSALS)[number];
 
-/** O que a integração precisa para ligar. Sem os três, todo pedido é recusado com `not_configured`. */
+/**
+ * O que a integração precisa para ligar: o agente, o campo do consentimento, o valor que conta como sim
+ * e o texto que a pessoa aceitou. Sem os quatro, todo pedido é recusado com `not_configured`.
+ */
 export interface CallRequestSettings {
   agentId: string | null;
   consentField: string | null;
   consentValue: string | null;
+  /** O texto da versão em vigor, como aparece no formulário. */
+  consentText: string | null;
 }
+
+/** As configurações como a tela as lê: com a versão do texto em vigor. */
+export interface CallRequestSettingsView extends CallRequestSettings {
+  consentTextVersion: number | null;
+}
+
+/** O teto do texto do consentimento, o mesmo da coluna. */
+export const CONSENT_TEXT_MAX = 4000;
 
 /** O envio do CRM, já conferido pela assinatura e lido pelo esquema da rota. */
 export interface CallRequestDelivery {
@@ -64,24 +77,49 @@ export function consentValueOf(value: unknown): string | null {
   return null;
 }
 
+/** A versão em vigor do texto do consentimento: a de número maior. */
+async function currentConsentText(q: OrgQuery): Promise<{ id: string; version: number; body: string } | null> {
+  return q.one<{ id: string; version: number; body: string }>(
+    "select id, version, body from integration_consent_texts where kind = 'deskcomm_call_requests' order by version desc limit 1",
+  );
+}
+
 /** Lê o que a integração tem configurado. Sem chave, nada configurado. */
-export async function callRequestSettings(q: OrgQuery): Promise<CallRequestSettings> {
+export async function callRequestSettings(q: OrgQuery): Promise<CallRequestSettingsView> {
   const row = await q.one<{ agent_id: string | null; consent_field: string | null; consent_value: string | null }>(
     "select agent_id, consent_field, consent_value from integration_keys where kind = 'deskcomm_call_requests'",
   );
-  return { agentId: row?.agent_id ?? null, consentField: row?.consent_field ?? null, consentValue: row?.consent_value ?? null };
+  const text = row ? await currentConsentText(q) : null;
+  return {
+    agentId: row?.agent_id ?? null,
+    consentField: row?.consent_field ?? null,
+    consentValue: row?.consent_value ?? null,
+    consentText: text?.body ?? null,
+    consentTextVersion: text?.version ?? null,
+  };
 }
 
 /**
  * Grava o agente e a regra do consentimento da integração. A chave precisa existir. O agente tem de
- * ser desta organização (a chave estrangeira composta garante). Grava `integration_settings_changed`
- * na auditoria, com o antes e o depois.
+ * ser desta organização (a chave estrangeira composta garante). O texto que mudou vira uma versão
+ * nova, e as antigas ficam; o mesmo texto não cria versão. Nenhum texto é apagado: ele só é trocado
+ * por outro. Grava `integration_settings_changed` na auditoria, com o antes e o depois.
  */
 export async function setCallRequestSettings(q: OrgQuery, settings: CallRequestSettings, now: Date, actorUserId: string | null): Promise<"saved" | "no_key"> {
   const before = await q.one<{ agent_id: string | null; consent_field: string | null; consent_value: string | null }>(
     "select agent_id, consent_field, consent_value from integration_keys where kind = 'deskcomm_call_requests' for update",
   );
   if (!before) return "no_key";
+  const text = settings.consentText === null ? null : settings.consentText.trim().slice(0, CONSENT_TEXT_MAX);
+  const current = await currentConsentText(q);
+  let version = current?.version ?? null;
+  if (text !== null && text !== "" && text !== current?.body) {
+    version = (current?.version ?? 0) + 1;
+    await q.exec(
+      "insert into integration_consent_texts (organization_id, kind, version, body, created_at, created_by_user_id) values ($1, 'deskcomm_call_requests', $2, $3, $4, $5)",
+      [q.organizationId, version, text, now, actorUserId],
+    );
+  }
   await q.exec("update integration_keys set agent_id = $1, consent_field = $2, consent_value = $3 where kind = 'deskcomm_call_requests'", [
     settings.agentId,
     settings.consentField,
@@ -92,8 +130,8 @@ export async function setCallRequestSettings(q: OrgQuery, settings: CallRequestS
     "integration_settings_changed",
     {
       kind: "deskcomm_call_requests",
-      before: { agentId: before.agent_id, consentField: before.consent_field, consentValue: before.consent_value },
-      after: settings,
+      before: { agentId: before.agent_id, consentField: before.consent_field, consentValue: before.consent_value, consentTextVersion: current?.version ?? null },
+      after: { agentId: settings.agentId, consentField: settings.consentField, consentValue: settings.consentValue, consentTextVersion: version },
     },
     now,
     actorUserId,
@@ -107,7 +145,8 @@ export async function setCallRequestSettings(q: OrgQuery, settings: CallRequestS
  * recusado nasce `refused`, com o motivo, e não liga. O mesmo `delivery_id` (retentativa ou
  * Reenviar do CRM) devolve a linha que já existe, sem criar outra nem acordar ninguém.
  *
- * A ordem das recusas é a da pergunta "por que não ligou?": integração sem agente ou sem regra,
+ * A ordem das recusas é a da pergunta "por que não ligou?": integração sem agente, sem regra ou sem
+ * o texto aceito,
  * consentimento que não é o sim configurado, número que não é telefone, e o mesmo número com um
  * pedido aceito nas últimas 24 horas.
  */
@@ -120,11 +159,12 @@ export async function receiveCallRequest(
   if (existing) return { status: "duplicate", id: existing.id, current: existing.status };
 
   const settings = await callRequestSettings(q);
+  const text = await currentConsentText(q);
   const read = settings.consentField === null ? null : consentValueOf(delivery.customFields[settings.consentField]);
   const to = delivery.phone === null ? null : toE164(delivery.phone);
 
   let refusal: CallRequestArrivalRefusal | null = null;
-  if (settings.agentId === null || settings.consentField === null || settings.consentValue === null) refusal = "not_configured";
+  if (settings.agentId === null || settings.consentField === null || settings.consentValue === null || text === null) refusal = "not_configured";
   else if (read !== settings.consentValue) refusal = "no_consent";
   else if (to === null) refusal = "invalid_number";
   else {
@@ -139,8 +179,8 @@ export async function receiveCallRequest(
 
   const row = await q.one<{ id: string }>(
     `insert into call_requests (organization_id, integration_key_id, delivery_id, agent_id, to_e164, crm_lead_id, crm_contact_id,
-                                consent_field, consent_value, requested_at, due_at, status, refusal_code, created_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $11)
+                                consent_field, consent_value, requested_at, due_at, status, refusal_code, created_at, consent_text_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $11, $14)
      on conflict (organization_id, delivery_id) do nothing returning id`,
     [
       q.organizationId,
@@ -156,6 +196,7 @@ export async function receiveCallRequest(
       now,
       refusal === null ? "due" : "refused",
       refusal,
+      text?.id ?? null,
     ],
   );
   if (!row) {
@@ -202,12 +243,15 @@ export interface CallRequestRow {
   delivery_id: string;
   consent_field: string | null;
   consent_value: string | null;
+  /** A versão do texto aceito que valia quando o pedido chegou. */
+  consent_text_version: number | null;
   requested_at: Date;
   due_at: Date;
   status: CallRequestStatus;
   result_call_id: string | null;
 }
-export const CALL_REQUEST_COLUMNS = "id, agent_id, to_e164, delivery_id, consent_field, consent_value, requested_at, due_at, status, result_call_id";
+export const CALL_REQUEST_COLUMNS =
+  "id, agent_id, to_e164, delivery_id, consent_field, consent_value, (select t.version from integration_consent_texts t where t.id = consent_text_id) as consent_text_version, requested_at, due_at, status, result_call_id";
 
 /** Os códigos que a discagem pode dar ao pedido: os da política, os de antes da chamada e a falha de originar. */
 export type CallRequestDialRefusal = Exclude<CallBackRefusalCode, "invalid_number">;
@@ -267,7 +311,14 @@ async function recordRequestEvent(q: OrgQuery, row: CallRequestRow, callId: stri
     q,
     callId,
     "call_request",
-    { callRequestId: row.id, deliveryId: row.delivery_id, consentField: row.consent_field, consentValue: row.consent_value, requestedAt: row.requested_at.toISOString() },
+    {
+      callRequestId: row.id,
+      deliveryId: row.delivery_id,
+      consentField: row.consent_field,
+      consentValue: row.consent_value,
+      consentTextVersion: row.consent_text_version,
+      requestedAt: row.requested_at.toISOString(),
+    },
     now,
   );
 }

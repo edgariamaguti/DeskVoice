@@ -20,6 +20,20 @@ const deskcommIntegration: DeskcommIntegrationDictionary = {
   rotateYes: "Cambiar ahora",
   disableConfirm: "Desactivar rechaza todo pedido que llegue, aunque esté bien firmado. Para reactivarla, cambie la clave.",
   disableYes: "Desactivar ahora",
+  rulesTitle: "Quién llama y con qué consentimiento",
+  rulesLead: "El pedido solo se convierte en llamada si el lead trae el campo de abajo con el valor que cuenta como sí. DeskVoice no ve el formulario: rechaza el pedido sin el consentimiento declarado y guarda qué campo leyó, qué valor llegó y qué texto había aceptado la persona.",
+  agent: "Agente que llama",
+  agentNone: "Elija un agente",
+  consentField: "Campo del consentimiento en el lead",
+  consentFieldHint: "En DeskcommCRM, la casilla de un formulario de anuncio de Meta llega como custom_disclaimer_ seguido de la clave de la casilla.",
+  consentFieldPlaceholder: "custom_disclaimer_",
+  consentValue: "Valor que cuenta como sí",
+  consentText: "Texto que la persona aceptó",
+  consentTextHint: "Péguelo exactamente como aparece en el formulario. Cada cambio se convierte en una versión nueva, y las anteriores se guardan.",
+  consentTextVersion: "Versión vigente: {version}",
+  saveRules: "Guardar",
+  rulesMissing: "Sin el agente, el campo, el valor y el texto, todo pedido es rechazado.",
+  notLegalAdvice: "Qué texto sirve, y si basta para una llamada con voz de IA en el país de quien recibe, depende de quien opera. DeskVoice no interpreta la ley.",
 };
 
 export default deskcommIntegration;

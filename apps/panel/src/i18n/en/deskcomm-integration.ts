@@ -20,6 +20,20 @@ const deskcommIntegration: DeskcommIntegrationDictionary = {
   rotateYes: "Replace now",
   disableConfirm: "Turning off refuses every request that arrives, even a correctly signed one. To turn it back on, replace the key.",
   disableYes: "Turn off now",
+  rulesTitle: "Who calls, and with what consent",
+  rulesLead: "A request only becomes a call if the lead carries the field below with the value that counts as yes. DeskVoice does not see the form: it refuses a request without the declared consent and keeps which field it read, which value came and which text the person had accepted.",
+  agent: "Agent that calls",
+  agentNone: "Choose an agent",
+  consentField: "Consent field on the lead",
+  consentFieldHint: "In DeskcommCRM, a Meta ad form checkbox arrives as custom_disclaimer_ followed by the checkbox key.",
+  consentFieldPlaceholder: "custom_disclaimer_",
+  consentValue: "Value that counts as yes",
+  consentText: "Text the person accepted",
+  consentTextHint: "Paste it exactly as it appears on the form. Each change becomes a new version, and the previous ones are kept.",
+  consentTextVersion: "Version in force: {version}",
+  saveRules: "Save",
+  rulesMissing: "Without the agent, the field, the value and the text, every request is refused.",
+  notLegalAdvice: "Which text works, and whether it is enough for an AI voice call in the recipient's country, is up to whoever operates. DeskVoice does not interpret the law.",
 };
 
 export default deskcommIntegration;

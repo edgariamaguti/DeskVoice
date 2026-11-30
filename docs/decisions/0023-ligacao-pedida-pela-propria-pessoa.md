@@ -149,4 +149,4 @@ DeskcommCRM pedir para usar a mesma chave.
 3. O pedido de ligação: `call_requests`, a rota, o consentimento, a fila e a discagem por
    `startOutboundCall`, com os limites acima.
 4. A tela e a receita: campo e valor do consentimento, texto aceito com versão, agente escolhido,
-   e um guia em `docs/guides/` de como montar a automação no CRM.
+   e o guia [O pedido de ligação do DeskcommCRM](../guides/pedido-de-ligacao-do-crm.md).

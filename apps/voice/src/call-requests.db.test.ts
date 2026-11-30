@@ -72,7 +72,7 @@ async function scene(label: string, agent: AgentOptions = {}) {
   const deps: OutboundDeps = { db: app, ari, clock, calls, log: () => undefined };
   const keyId = await withOrg(app, organizationId, async (q) => {
     const key = await issueIntegrationKey(q, { kind: "deskcomm_call_requests", secretKey: KEY, now: clock.now(), actorUserId: null });
-    await setCallRequestSettings(q, { agentId, consentField: FIELD, consentValue: "true" }, clock.now(), null);
+    await setCallRequestSettings(q, { agentId, consentField: FIELD, consentValue: "true", consentText: "I agree to be called and texted about my estimate." }, clock.now(), null);
     return key.id;
   });
   /** Um pedido aceito, como a rota grava. */
@@ -115,7 +115,7 @@ describe("a discagem do pedido", { timeout: 120_000 }, () => {
     expect(placed).toMatchObject({ status: "ringing", call_request_id: id, to_e164: LEAD });
     expect(s.ari.originated).toEqual([expect.objectContaining({ channelId: placed?.id })]);
     expect(await s.row(id)).toEqual({ status: "placed", refusal_code: null, result_call_id: placed?.id });
-    expect(await s.requestEvent(placed?.id ?? "")).toMatchObject({ callRequestId: id, consentField: FIELD, consentValue: "true" });
+    expect(await s.requestEvent(placed?.id ?? "")).toMatchObject({ callRequestId: id, consentField: FIELD, consentValue: "true", consentTextVersion: 1 });
     // Nada do CRM vai para a linha do tempo da chamada.
     expect(JSON.stringify(await s.requestEvent(placed?.id ?? ""))).not.toMatch(/lead-1|contact-1/);
 

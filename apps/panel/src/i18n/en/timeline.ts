@@ -184,7 +184,7 @@ const timeline: TimelineDictionary = {
     },
     call_refused: "Call refused",
     call_request: "Call requested by DeskcommCRM",
-    call_request_body: "The person asked to be contacted on {at}. Consent read: {field} = {value}.",
+    call_request_body: "The person asked to be contacted on {at}. Consent read: {field} = {value}, accepted text version {version}.",
     voicemail_left: "Message recorded",
     voicemail_none: "Voicemail answered, no message",
     voicemail_none_body: "The caller did not speak after the notice: no message was recorded.",

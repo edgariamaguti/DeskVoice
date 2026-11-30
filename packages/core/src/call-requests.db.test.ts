@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createOrganization, openTestDbs } from "../test/helpers";
-import { CALL_REQUEST_PER_NUMBER_HOURS, consentValueOf, dueCallRequests, receiveCallRequest, setCallRequestSettings, type CallRequestDelivery } from "./call-requests";
+import { CALL_REQUEST_PER_NUMBER_HOURS, callRequestSettings, consentValueOf, dueCallRequests, receiveCallRequest, setCallRequestSettings, type CallRequestDelivery } from "./call-requests";
 import { eraseCaller } from "./erasures";
 import { issueIntegrationKey } from "./integration-keys";
 import type { OrgQuery } from "./types";
@@ -31,7 +31,7 @@ async function scene(configured = true): Promise<{ org: string; keyId: string; a
   return withOrg(app, org, async (q) => {
     const key = await issueIntegrationKey(q, { kind: "deskcomm_call_requests", secretKey: KEY, now: NOW, actorUserId: null });
     const agentId = await addAgent(q);
-    if (configured) await setCallRequestSettings(q, { agentId, consentField: FIELD, consentValue: "true" }, NOW, null);
+    if (configured) await setCallRequestSettings(q, { agentId, consentField: FIELD, consentValue: "true", consentText: "I agree to be called and texted about my estimate." }, NOW, null);
     return { org, keyId: key.id, agentId };
   });
 }
@@ -151,15 +151,45 @@ describe("setCallRequestSettings", () => {
   it("não grava sem chave, e audita a mudança com o antes e o depois", async () => {
     const org = await createOrganization(app, `pedido-${randomUUID()}`);
     const agentId = await withOrg(app, org, addAgent);
-    expect(await withOrg(app, org, (q) => setCallRequestSettings(q, { agentId, consentField: FIELD, consentValue: "true" }, NOW, null))).toBe("no_key");
+    expect(await withOrg(app, org, (q) => setCallRequestSettings(q, { agentId, consentField: FIELD, consentValue: "true", consentText: "I agree to be called and texted about my estimate." }, NOW, null))).toBe("no_key");
     await withOrg(app, org, (q) => issueIntegrationKey(q, { kind: "deskcomm_call_requests", secretKey: KEY, now: NOW, actorUserId: null }));
-    expect(await withOrg(app, org, (q) => setCallRequestSettings(q, { agentId, consentField: FIELD, consentValue: "true" }, NOW, null))).toBe("saved");
+    expect(await withOrg(app, org, (q) => setCallRequestSettings(q, { agentId, consentField: FIELD, consentValue: "true", consentText: "I agree to be called and texted about my estimate." }, NOW, null))).toBe("saved");
     const event = (await owner.pool.query("select payload from organization_events where organization_id = $1 and kind = 'integration_settings_changed'", [org])).rows[0] as { payload: unknown };
     expect(event.payload).toEqual({
       kind: "deskcomm_call_requests",
-      before: { agentId: null, consentField: null, consentValue: null },
-      after: { agentId, consentField: FIELD, consentValue: "true" },
+      before: { agentId: null, consentField: null, consentValue: null, consentTextVersion: null },
+      after: { agentId, consentField: FIELD, consentValue: "true", consentTextVersion: 1 },
     });
+  });
+});
+
+describe("o texto aceito", () => {
+  it("cada mudança vira uma versão nova, o mesmo texto não cria versão, e o pedido guarda a versão que valia", async () => {
+    const { org, keyId, agentId } = await scene();
+    const save = (consentText: string) => withOrg(app, org, (q) => setCallRequestSettings(q, { agentId, consentField: FIELD, consentValue: "true", consentText }, NOW, null));
+    const first = await receive(org, keyId, delivery({ phone: "+14155550101" }));
+    await save("I agree to be called and texted about my estimate.");
+    await save("I agree to be called and texted, including with an AI voice, about my estimate.");
+    const second = await receive(org, keyId, delivery({ phone: "+14155550102" }));
+    const versions = (await owner.pool.query<{ version: number; body: string }>("select version, body from integration_consent_texts where organization_id = $1 order by version", [org])).rows;
+    expect(versions.map((v) => v.version)).toEqual([1, 2]);
+    const versionOf = async (id: string) =>
+      (await owner.pool.query<{ version: number | null }>("select t.version from call_requests r left join integration_consent_texts t on t.id = r.consent_text_id where r.id = $1", [id])).rows[0]?.version;
+    expect(await versionOf(first.id)).toBe(1);
+    expect(await versionOf(second.id)).toBe(2);
+    const settings = await withOrg(app, org, (q) => callRequestSettings(q));
+    expect(settings).toMatchObject({ consentTextVersion: 2, consentText: "I agree to be called and texted, including with an AI voice, about my estimate." });
+  });
+
+  it("sem texto aceito, nenhum pedido é aceito", async () => {
+    const org = await createOrganization(app, `pedido-${randomUUID()}`);
+    const { keyId } = await withOrg(app, org, async (q) => {
+      const key = await issueIntegrationKey(q, { kind: "deskcomm_call_requests", secretKey: KEY, now: NOW, actorUserId: null });
+      const agentId = await addAgent(q);
+      await q.exec("update integration_keys set agent_id = $1, consent_field = $2, consent_value = 'true'", [agentId, FIELD]);
+      return { keyId: key.id };
+    });
+    expect(await receive(org, keyId, delivery())).toMatchObject({ status: "refused", reason: "not_configured" });
   });
 });
 

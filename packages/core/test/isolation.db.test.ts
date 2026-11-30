@@ -31,6 +31,7 @@ const RLS_VIOLATION = "42501";
 // Entrada nova precisa de motivo, e o teste de schema reprova lista que não bate com as permissões.
 const APPEND_ONLY_TABLES: Record<string, string> = {
   organization_events: "auditoria dos direitos de quem ligou (registro 0014): registro que se reescreve não prova nada",
+  integration_consent_texts: "o texto que a pessoa aceitou (registro 0023): a versão antiga é a prova de pedidos que já chegaram",
 };
 const isAppendOnly = (table: string): boolean => Object.hasOwn(APPEND_ONLY_TABLES, table);
 
