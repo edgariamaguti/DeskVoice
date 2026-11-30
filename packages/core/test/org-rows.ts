@@ -107,7 +107,8 @@ export function organizationFactories(nextAccount: () => string): Record<string,
     }),
     // Inserida pelo papel de sistema: a organização não escreve aqui (`SYSTEM_WRITTEN_TABLES`).
     organization_limits: (organization_id) => ({ organization_id, max_trunks: 2, max_agents: 5 }),
-    integration_keys: (organization_id) => ({ organization_id, kind: "deskcomm_call_requests", secret_enc: "v1:aa:bb:cc", enabled: true, created_at: at }),
+    integration_keys: (organization_id, p) => ({ organization_id, kind: "deskcomm_call_requests", secret_enc: "v1:aa:bb:cc", enabled: true, created_at: at, agent_id: p.agents?.id, consent_field: "custom_disclaimer_tcpa", consent_value: "true" }),
+    call_requests: (organization_id, p) => ({ organization_id, integration_key_id: p.integration_keys?.id, delivery_id: "entrega-1", agent_id: p.agents?.id, to_e164: "+14155550100", consent_field: "custom_disclaimer_tcpa", consent_value: "true", requested_at: at, due_at: at, status: "placed", result_call_id: p.calls?.id, created_at: at }),
   };
 }
 

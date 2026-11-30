@@ -116,6 +116,7 @@ const privacy: PrivacyDictionary = {
     integration_key_created: "{who} created the key for call requests from DeskcommCRM.",
     integration_key_rotated: "{who} replaced the key for call requests from DeskcommCRM. The previous one stopped working.",
     integration_key_disabled: "{who} turned off call requests from DeskcommCRM.",
+    integration_settings_changed: "{who} changed the agent or the consent rule for call requests from DeskcommCRM.",
     caller_notes_deleted: "{who} forgot the number ending in {suffix}. Agent notes deleted: {notes}. Closed follow-ups deleted: {followUps}.",
   },
   noteDeleted: "{who} deleted an agent note.",

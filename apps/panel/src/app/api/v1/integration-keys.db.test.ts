@@ -1,8 +1,10 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { withOrg } from "@deskvoice/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { call, createOrganization, createUser, NOW, startPanel } from "../../../../test/kit";
 import { MAX_REQUEST_BYTES } from "../../../server/integration-keys";
 import { DELETE as disable, GET as read, POST as issue } from "./integrations/deskcomm/route";
+import { PUT as saveSettings } from "./integrations/deskcomm/settings/route";
 import { POST as receive } from "./integrations/deskcomm/call-requests/[id]/route";
 
 /**
@@ -33,7 +35,7 @@ const seconds = (at: Date): number => Math.floor(at.getTime() / 1000);
 function delivery(secret: string, options: { body?: string; stamp?: number; deliveryId?: string; signature?: string | null } = {}): Request {
   const body = options.body ?? BODY;
   const stamp = options.stamp ?? seconds(NOW);
-  const deliveryId = options.deliveryId ?? "entrega-1";
+  const deliveryId = options.deliveryId ?? randomUUID();
   const hmac = createHmac("sha256", secret).update(`${stamp}.${deliveryId}.${body}`).digest("hex");
   const headers: Record<string, string> = { "content-type": "application/json", "x-webhook-delivery": deliveryId, "x-webhook-timestamp": String(stamp) };
   const signature = options.signature === undefined ? `t=${stamp},v1=${hmac}` : options.signature;
@@ -41,16 +43,17 @@ function delivery(secret: string, options: { body?: string; stamp?: number; deli
   return new Request("https://panel.test/api/v1/integrations/deskcomm/call-requests/x", { method: "POST", headers, body });
 }
 
+/** O status e, na recusa antes de gravar, o código; gravado o pedido, o status dele e o motivo. */
 async function send(id: string, request: Request): Promise<{ status: number; code: string | undefined }> {
   const response = await receive(request, { params: Promise.resolve({ id }) });
-  const json = (await response.json()) as { error?: { code: string } };
-  return { status: response.status, code: json.error?.code };
+  const json = (await response.json()) as { error?: { code: string }; data?: { status: string; reason?: string } };
+  return { status: response.status, code: json.error?.code ?? (json.data ? `${json.data.status}${json.data.reason ? `:${json.data.reason}` : ""}` : undefined) };
 }
 
 describe("a chave pela tela", () => {
   it("o admin cria, vê sem o segredo e troca; o segredo aparece só na criação e na troca", async () => {
     const { admin } = await scene("tela");
-    expect((await call(read, { cookie: admin.cookie })).data).toEqual({ key: null, url: null, publicAddress: true });
+    expect((await call(read, { cookie: admin.cookie })).data).toEqual({ key: null, settings: { agentId: null, consentField: null, consentValue: null }, url: null, publicAddress: true });
 
     const created = await call(issue, { method: "POST", cookie: admin.cookie });
     expect(created.status).toBe(200);
@@ -67,7 +70,7 @@ describe("a chave pela tela", () => {
     expect(rotated.secret).not.toBe(first.secret);
     // A anterior deixa de valer na hora.
     expect(await send(first.key.id, delivery(first.secret))).toEqual({ status: 401, code: "bad_signature" });
-    expect(await send(first.key.id, delivery(rotated.secret))).toEqual({ status: 409, code: "integration_not_calling_yet" });
+    expect(await send(first.key.id, delivery(rotated.secret))).toEqual({ status: 200, code: "refused:not_configured" });
   });
 
   it("o operador não cria, não vê e não desliga", async () => {
@@ -84,7 +87,7 @@ describe("a chave pela tela", () => {
     expect(off.data).toMatchObject({ key: { enabled: false } });
     expect(await send(issued.key.id, delivery(issued.secret))).toEqual({ status: 403, code: "integration_disabled" });
     const again = (await call(issue, { method: "POST", cookie: admin.cookie })).data as Issued;
-    expect(await send(again.key.id, delivery(again.secret))).toEqual({ status: 409, code: "integration_not_calling_yet" });
+    expect(await send(again.key.id, delivery(again.secret))).toEqual({ status: 200, code: "refused:not_configured" });
   });
 });
 
@@ -115,6 +118,37 @@ describe("a rota pública", () => {
     const { admin } = await scene("teto");
     const { key, secret } = (await call(issue, { method: "POST", cookie: admin.cookie })).data as Issued;
     expect(await send(key.id, delivery(secret, { body: "x".repeat(MAX_REQUEST_BYTES + 1) }))).toEqual({ status: 413, code: "payload_too_large" });
+  });
+
+  it("com agente e regra, o pedido com consentimento é aceito; o mesmo envio de novo devolve o mesmo pedido", async () => {
+    const { org, admin } = await scene("aceito");
+    const { key, secret } = (await call(issue, { method: "POST", cookie: admin.cookie })).data as Issued;
+    const agentId = await withOrg(panel.app, org, async (q) => (await q.one<{ id: string }>("insert into agents (organization_id, name, engine) values ($1, 'Ava', 'simulated') returning id", [q.organizationId]))?.id ?? "");
+    const saved = await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId, consentField: "custom_disclaimer_tcpa", consentValue: "true" } });
+    expect(saved.status).toBe(200);
+    const body = JSON.stringify({ event: "lead.created", data: { lead: { id: "lead-9", custom_fields: { custom_disclaimer_tcpa: "true" } }, contact: { id: "contact-9", phone_number: "+14155550100" } } });
+    const deliveryId = randomUUID();
+    expect(await send(key.id, delivery(secret, { body, deliveryId }))).toEqual({ status: 200, code: "due" });
+    expect(await send(key.id, delivery(secret, { body, deliveryId }))).toEqual({ status: 200, code: "due" });
+    const noConsent = JSON.stringify({ event: "lead.created", data: { lead: { custom_fields: { custom_disclaimer_tcpa: "false" } }, contact: { phone_number: "+14155550199" } } });
+    expect(await send(key.id, delivery(secret, { body: noConsent }))).toEqual({ status: 200, code: "refused:no_consent" });
+    const rows = await withOrg(panel.app, org, (q) => q.many<{ status: string }>("select status from call_requests order by created_at, status"));
+    expect(rows.map((row) => row.status).sort()).toEqual(["due", "refused"]);
+  });
+
+  it("as regras do agente e do consentimento: só o admin grava, os três juntos e um agente desta organização", async () => {
+    const { admin, operator } = await scene("regras");
+    expect((await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId: null, consentField: null, consentValue: null } })).code).toBe("no_key");
+    await call(issue, { method: "POST", cookie: admin.cookie });
+    expect((await call(saveSettings, { method: "PUT", cookie: operator.cookie, body: { agentId: null, consentField: null, consentValue: null } })).status).toBe(403);
+    expect((await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId: null, consentField: "x", consentValue: null } })).code).toBe("validation_error");
+    expect((await call(saveSettings, { method: "PUT", cookie: admin.cookie, body: { agentId: randomUUID(), consentField: "x", consentValue: "true" } })).code).toBe("agent_not_found");
+  });
+
+  it("corpo que não é JSON é recusado antes de gravar", async () => {
+    const { admin } = await scene("json");
+    const { key, secret } = (await call(issue, { method: "POST", cookie: admin.cookie })).data as Issued;
+    expect(await send(key.id, delivery(secret, { body: "não é json" }))).toEqual({ status: 400, code: "invalid_json" });
   });
 
   it("a chave de uma organização não autoriza pelo id da outra", async () => {

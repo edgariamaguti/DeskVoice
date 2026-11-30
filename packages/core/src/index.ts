@@ -5,6 +5,7 @@ export * from "./analysis";
 export * from "./agent-analysis-brain";
 export * from "./analysts";
 export * from "./call-backs";
+export * from "./call-requests";
 export * from "./caller-history";
 export * from "./caller-message";
 export * from "./caller-memory";

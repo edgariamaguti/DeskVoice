@@ -114,6 +114,7 @@ const privacy = {
     integration_key_created: "{who} criou a chave dos pedidos de ligação do DeskcommCRM.",
     integration_key_rotated: "{who} trocou a chave dos pedidos de ligação do DeskcommCRM. A anterior deixou de valer.",
     integration_key_disabled: "{who} desligou os pedidos de ligação do DeskcommCRM.",
+    integration_settings_changed: "{who} mudou o agente ou a regra de consentimento dos pedidos de ligação do DeskcommCRM.",
     caller_notes_deleted: "{who} esqueceu o número terminado em {suffix}. Notas do agente apagadas: {notes}. Pendências fechadas apagadas: {followUps}.",
   },
   noteDeleted: "{who} apagou uma nota do agente.",

@@ -72,6 +72,7 @@ export const SUPPORT_SESSION_ROUTES: SupportSessionRoute[] = [
   forbid("integrations/deskcomm", "POST", "cria ou troca a chave de integração, uma credencial que sobrevive à sessão de suporte"),
   forbid("integrations/deskcomm", "DELETE", "desliga a integração com o CRM da organização; na dúvida, fica com quem é da equipe"),
   allow("integrations/deskcomm/call-requests/[id]", "POST", "rota pública da integração: não usa sessão, quem autoriza é a assinatura do envio"),
+  forbid("integrations/deskcomm/settings", "PUT", "escolhe o agente e a regra de consentimento que autorizam ligações de saída da organização"),
   forbid("whatsapp/connect", "POST", "pareia um número por QR Code: canal de saída que sobrevive à sessão"),
   allow("whatsapp/disconnect", "POST", "desliga o canal, não cria acesso"),
   forbid("whatsapp/service", "POST", "dúvida: liga o serviço de WhatsApp da instalação inteira, não só da organização"),

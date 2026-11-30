@@ -175,6 +175,8 @@ export function describe(entry: Entry, t: PrivacyDictionary, locale: Locale): st
       return fill(t.history.integration_key_rotated, { who });
     case "integration_key_disabled":
       return fill(t.history.integration_key_disabled, { who });
+    case "integration_settings_changed":
+      return fill(t.history.integration_settings_changed, { who });
   }
 }
 
