@@ -106,6 +106,7 @@ const timeline: TimelineDictionary = {
     create_task: "Open a follow-up",
     remember_caller_note: "Keep a note about the caller",
     summarize_call: "Call summary",
+    report_unanswered_call: "Unanswered call notice",
     review_call: "Supervisor review",
     classify_call_outcome: "Call outcome",
     deliver_notification: "Notice delivery",

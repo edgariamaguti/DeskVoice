@@ -77,7 +77,7 @@ export async function startOutboundCall(deps: OutboundDeps, input: { organizatio
   } catch (error) {
     log("error", "could not originate the outbound call", { callId, error: messageOf(error) });
     // Fecha a chamada como falha (o canal não chegou a existir).
-    await deps.calls.channelDestroyed(callId, messageOf(error));
+    await deps.calls.channelDestroyed(callId, messageOf(error), { neverPlaced: true });
     return { code: "originate_failed", message: `The telephony server could not place the call: ${messageOf(error)}` };
   }
   return { callId };

@@ -149,7 +149,7 @@ const settings: SettingsDictionary = {
   crmChannelGone: "{name} (ya no aparece en el CRM)",
   crmChannelSave: "Guardar canal",
   crmNoteTitle: "Resumen de la llamada en el CRM",
-  crmNoteLead: "Después de cada llamada con resumen, DeskVoice guarda el resumen como nota interna en la conversación con la persona del otro lado de la línea, en el CRM: quien llamó o, en la llamada hecha por el agente, quien la recibió. Un número que el CRM todavía no conoce se vuelve un contacto nuevo allí. Van la dirección, la hora, la duración y el resumen. La transcripción y la grabación no salen. La nota cae en la conversación del canal elegido arriba: sin canal en el CRM, no tiene dónde caer, y la línea de tiempo de la llamada lo dice.",
+  crmNoteLead: "Después de cada llamada con resumen, DeskVoice guarda el resumen como nota interna en la conversación con la persona del otro lado de la línea, en el CRM: quien llamó o, en la llamada hecha por el agente, quien la recibió. Un número que el CRM todavía no conoce se vuelve un contacto nuevo allí. Van la dirección, la hora, la duración y el resumen. La transcripción y la grabación no salen. La llamada hecha por el agente que nadie contestó también se vuelve nota, solo con la hora y la frase \"Nadie contestó.\" La nota cae en la conversación del canal elegido arriba: sin canal en el CRM, no tiene dónde caer, y la línea de tiempo de la llamada lo dice.",
   crmNoteSwitch: "Enviar el resumen de la llamada al CRM",
   crmNotePrivacy: "El resumen puede traer lo que la persona dijo, como nombre, dirección y teléfono. Queda en el CRM y no se borra allí cuando alguien pide borrar sus datos aquí.",
   trustCallerTitle: "Enviar directo a quien llamó",

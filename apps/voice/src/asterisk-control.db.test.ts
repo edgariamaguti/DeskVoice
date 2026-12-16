@@ -702,7 +702,7 @@ describe("ligação de saída", { timeout: 120_000 }, () => {
     const track = calls.expect.bind(calls);
     calls.expect = (call) => (expected.push(call), track(call));
     const dial = (toE164: string) => startOutboundCall({ db: app, ari, clock, calls, log: () => undefined }, { organizationId, agentId, toE164 });
-    return { organizationId, agentId, trunkId, ari, expected, dial };
+    return { organizationId, agentId, trunkId, ari, expected, dial, calls };
   }
 
   it("com a política desligada (o padrão) não origina nada, e a recusa fica auditável", async () => {
@@ -726,6 +726,16 @@ describe("ligação de saída", { timeout: 120_000 }, () => {
       { endpoint: `PJSIP/5531999998888@trunk-${trunkId}`, context: "deskvoice-audio", extension: "s", channelId: callId, callerId: "+553133334444", variables: { AUDIOSOCKET_UUID: callId } },
     ]);
     expect(expected).toEqual([{ callId, channelId: callId, organizationId, agentId, trunkId }]);
+  });
+
+  it("a ligação feita que ninguém atendeu põe na fila a revisão e o aviso a quem pediu (issue 769)", async () => {
+    const { organizationId, dial, calls } = await scene("outbound-no-answer", "on");
+    const result = await dial("+5531999998888");
+    const callId = "callId" in result ? result.callId : "";
+    await calls.channelDestroyed(callId, "NOANSWER");
+    expect(await callsOf(app, organizationId)).toMatchObject([{ status: "failed", end_reason: "no_answer" }]);
+    const queued = (await eventsOf(app, callId)).filter((event) => event.kind === "task_queued").map((event) => (event.payload as { kind: string }).kind);
+    expect(queued).toEqual(["review_call", "report_unanswered_call"]);
   });
 
   it("linha com endereço de saída (Twilio): o número vai com o + do E.164, que a Twilio exige (#675)", async () => {

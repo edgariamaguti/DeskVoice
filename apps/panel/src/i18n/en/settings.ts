@@ -149,7 +149,7 @@ const settings: SettingsDictionary = {
   crmChannelGone: "{name} (no longer in the CRM)",
   crmChannelSave: "Save channel",
   crmNoteTitle: "Call summary in the CRM",
-  crmNoteLead: "After each call with a summary, DeskVoice saves the summary as an internal note in the CRM conversation with the person on the other end of the line: whoever called or, on a call the agent made, whoever received it. A number the CRM does not know yet becomes a new contact there. It sends the direction, the time, the duration and the summary. The transcript and the recording do not leave. The note goes to the conversation of the channel chosen above: with no channel in the CRM, it has nowhere to go, and the call timeline says so.",
+  crmNoteLead: "After each call with a summary, DeskVoice saves the summary as an internal note in the CRM conversation with the person on the other end of the line: whoever called or, on a call the agent made, whoever received it. A number the CRM does not know yet becomes a new contact there. It sends the direction, the time, the duration and the summary. The transcript and the recording do not leave. A call the agent made that no one answered also becomes a note, with only the time and the sentence \"No one answered.\" The note goes to the conversation of the channel chosen above: with no channel in the CRM, it has nowhere to go, and the call timeline says so.",
   crmNoteSwitch: "Send the call summary to the CRM",
   crmNotePrivacy: "The summary may include what the person said, such as name, address and phone number. It stays in the CRM and is not erased there when someone asks to erase their data here.",
   trustCallerTitle: "Send straight to the caller",

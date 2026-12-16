@@ -177,3 +177,60 @@ describe("noteBody", () => {
     expect(noteBody({ ...base, ended_at: null, language: null })).toBe(`Ligação pelo DeskVoice · feita · ${quando}\n\nRetorno do pedido de orçamento.`);
   });
 });
+
+describe("deliver_crm_note: a ligação feita que ninguém atendeu (issue 769)", () => {
+  /** Uma ligação feita, terminada sem atendimento, como o processo de voz a grava: sem resumo e sem fala. */
+  const naoAtendida = async (label: string, language = "en"): Promise<{ org: string; callId: string }> => {
+    const org = await createOrganization(app, label);
+    const callId = await createCall(app, org, t0);
+    await withSystem(app, async (q) => {
+      const row = await q.one<{ id: string }>("insert into agents (organization_id, name, engine, language) values ($1, 'Ava', 'openai-realtime', $2) returning id", [org, language]);
+      await q.exec(
+        "update calls set agent_id = $2, direction = 'outbound', status = 'failed', end_reason = 'no_answer', ended_at = $3, from_e164 = '+14155550000', to_e164 = $4 where id = $1",
+        [callId, row?.id, t0, TELEFONE],
+      );
+    });
+    return { org, callId };
+  };
+
+  it("entra na fila sem resumo e cai na conversa de quem recebeu, com a frase fixa no idioma do agente", async () => {
+    const { org, callId } = await naoAtendida("nota não atendida");
+    await conectaCrm(org);
+    await ligaNota(org);
+    await withOrg(app, org, (q) => enqueueCrmNote(q, callId, t0));
+    expect(await notas(org)).toHaveLength(1);
+
+    const net = crmQueResponde();
+    await deliverCrmNote.run(comTentativa(org, callId, 1), depsFor(app, { fetch: net.fetch, lookup: fakeLookup() }));
+    const [abrir, nota] = net.requests;
+    expect(abrir?.body).toEqual({ phone_number: TELEFONE });
+    expect((nota?.body as { body: string }).body).toBe(`DeskVoice call · outbound · ${t0.toISOString().slice(0, 16).replace("T", " ")} UTC\n\nNo one answered.`);
+    expect(await eventos(callId, "crm_note_sent")).toEqual([{ status: 201, attempt: 1 }]);
+  });
+
+  it("em português, a mesma nota com a frase do agente", () => {
+    expect(noteBody({ direction: "outbound", started_at: t0, ended_at: t0, summary: null, language: "pt-BR", end_reason: "no_answer" })).toBe(
+      `Ligação pelo DeskVoice · feita · ${t0.toISOString().slice(0, 16).replace("T", " ")} UTC\n\nNinguém atendeu.`,
+    );
+  });
+
+  it("só a feita: a recebida sem resumo continua fora da fila, e a feita encerrada por outro motivo também", async () => {
+    const recebida = await naoAtendida("nota recebida sem resumo");
+    await withSystem(app, (q) => q.exec("update calls set direction = 'inbound' where id = $1", [recebida.callId]));
+    const outroFim = await naoAtendida("nota feita outro fim");
+    await withSystem(app, (q) => q.exec("update calls set end_reason = 'agent_hangup' where id = $1", [outroFim.callId]));
+    for (const { org, callId } of [recebida, outroFim]) {
+      await conectaCrm(org);
+      await ligaNota(org);
+      await withOrg(app, org, (q) => enqueueCrmNote(q, callId, t0));
+      expect(await notas(org)).toEqual([]);
+    }
+  });
+
+  it("desligada de fábrica: sem a opção, a não atendida também não sai", async () => {
+    const { org, callId } = await naoAtendida("nota não atendida desligada");
+    await conectaCrm(org);
+    await withOrg(app, org, (q) => enqueueCrmNote(q, callId, t0));
+    expect(await notas(org)).toEqual([]);
+  });
+});

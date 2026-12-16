@@ -319,8 +319,11 @@ export class AsteriskCalls {
     this.settle(call, { returned: false, status: "ANSWER" });
   }
 
-  /** O canal deixou de existir. */
-  async channelDestroyed(channelId: string, cause: string | undefined): Promise<void> {
+  /**
+   * O canal deixou de existir. `neverPlaced` diz que a central nem originou a ligação feita
+   * (`outbound.ts`): quem pediu já recebeu `originate_failed` na resposta, e não há aviso a mandar.
+   */
+  async channelDestroyed(channelId: string, cause: string | undefined, options: { neverPlaced?: boolean } = {}): Promise<void> {
     const call = this.byChannel.get(channelId);
     if (!call) return;
     // A volta foi pedida e o áudio ainda não reconectou (`forget` abaixo apaga o sinal).
@@ -337,6 +340,14 @@ export class AsteriskCalls {
           // o "não atendida" na ligação original e decide a reserva; nas outras, não há caso a abrir.
           const reviewId = await enqueueTask(q, { kind: "review_call", payload: {}, callId: call.callId, runAt: clock.now() });
           await recordEvent(q, call.callId, "task_queued", { taskId: reviewId, kind: "review_call" }, clock.now());
+          // O relatório e a nota do CRM, que as outras ligações recebem pelo resumo (issue 769): só na
+          // ligação feita. A religação fica de fora (a revisão grava o resultado na original), e a recebida
+          // que desistiu antes de atender também, porque ali ninguém pediu ligação.
+          const made = await q.one<{ yes: boolean }>("select direction = 'outbound' and call_back_of is null as yes from calls where id = $1", [call.callId]);
+          if (made?.yes && !options.neverPlaced) {
+            const reportId = await enqueueTask(q, { kind: "report_unanswered_call", payload: {}, callId: call.callId, runAt: clock.now() });
+            await recordEvent(q, call.callId, "task_queued", { taskId: reportId, kind: "report_unanswered_call" }, clock.now());
+          }
         }
       });
     } else if (call.endedAtAnswer) {

@@ -151,7 +151,7 @@ const settings = {
   crmChannelGone: "{name} (não aparece mais no CRM)",
   crmChannelSave: "Salvar canal",
   crmNoteTitle: "Resumo da ligação no CRM",
-  crmNoteLead: "Depois de cada ligação com resumo, o DeskVoice grava o resumo como nota interna na conversa com a pessoa do outro lado da linha, no CRM: quem ligou ou, na ligação feita pelo agente, quem a recebeu. Um número que o CRM ainda não conhece vira contato novo lá. Vão a direção, a hora, a duração e o resumo. A transcrição e a gravação não saem. A nota cai na conversa do canal escolhido acima: sem canal no CRM, ela não tem onde cair, e a linha do tempo da ligação diz isso.",
+  crmNoteLead: "Depois de cada ligação com resumo, o DeskVoice grava o resumo como nota interna na conversa com a pessoa do outro lado da linha, no CRM: quem ligou ou, na ligação feita pelo agente, quem a recebeu. Um número que o CRM ainda não conhece vira contato novo lá. Vão a direção, a hora, a duração e o resumo. A transcrição e a gravação não saem. A ligação feita que ninguém atendeu também vira nota, só com a hora e a frase \"Ninguém atendeu.\" A nota cai na conversa do canal escolhido acima: sem canal no CRM, ela não tem onde cair, e a linha do tempo da ligação diz isso.",
   crmNoteSwitch: "Mandar o resumo da ligação para o CRM",
   crmNotePrivacy: "O resumo pode trazer o que a pessoa disse, como nome, endereço e telefone. Ele fica no CRM e não é apagado lá quando alguém pede para apagar os dados dele aqui.",
   trustCallerTitle: "Enviar direto para quem ligou",

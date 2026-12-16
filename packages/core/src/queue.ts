@@ -46,6 +46,7 @@ export const TASK_KIND_ON_SUSPENSION = {
   deliver_notification: "canceled",
   deliver_webhook: "canceled",
   follow_up: "canceled",
+  report_unanswered_call: "canceled",
   review_call: "canceled",
   summarize_call: "canceled",
   transcribe_call: "canceled",

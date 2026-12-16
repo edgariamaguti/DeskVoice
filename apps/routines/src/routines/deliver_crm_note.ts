@@ -19,7 +19,10 @@ import type { Routine } from "../types";
 export async function enqueueCrmNote(q: OrgQuery, callId: string, at: Date): Promise<void> {
   const enabled = await q.one<{ value: unknown }>("select value from settings where key = $1", [CRM_CALL_NOTE_SETTING]);
   if (enabled?.value !== true) return;
-  const call = await q.one<{ ready: boolean }>("select erased_at is null and summary is not null as ready from calls where id = $1", [callId]);
+  const call = await q.one<{ ready: boolean }>(
+    `select erased_at is null and (summary is not null or (direction = 'outbound' and end_reason = 'no_answer')) as ready from calls where id = $1`,
+    [callId],
+  );
   if (!call?.ready) return;
   const already = await q.one<{ n: number }>(
     `select (select count(*) from tasks where call_id = $1 and kind = 'deliver_crm_note')
@@ -31,11 +34,15 @@ export async function enqueueCrmNote(q: OrgQuery, callId: string, at: Date): Pro
   await recordEvent(q, callId, "task_queued", { taskId, kind: "deliver_crm_note" }, at);
 }
 
+/** A ligação feita que ninguém atendeu: a única que vira nota sem resumo. */
+const unanswered = (row: { direction: "inbound" | "outbound"; end_reason?: string | null }): boolean =>
+  row.direction === "outbound" && row.end_reason === "no_answer";
+
 /** As palavras da primeira linha da nota, no idioma do agente que atendeu. */
-const HEADER: Record<SpokenLanguage, { inbound: string; outbound: string; minutes: (n: number) => string; title: string }> = {
-  "pt-BR": { title: "Ligação pelo DeskVoice", inbound: "recebida", outbound: "feita", minutes: (n) => `${n} min` },
-  en: { title: "DeskVoice call", inbound: "inbound", outbound: "outbound", minutes: (n) => `${n} min` },
-  es: { title: "Llamada por DeskVoice", inbound: "recibida", outbound: "realizada", minutes: (n) => `${n} min` },
+const HEADER: Record<SpokenLanguage, { inbound: string; outbound: string; minutes: (n: number) => string; title: string; unanswered: string }> = {
+  "pt-BR": { title: "Ligação pelo DeskVoice", inbound: "recebida", outbound: "feita", minutes: (n) => `${n} min`, unanswered: "Ninguém atendeu." },
+  en: { title: "DeskVoice call", inbound: "inbound", outbound: "outbound", minutes: (n) => `${n} min`, unanswered: "No one answered." },
+  es: { title: "Llamada por DeskVoice", inbound: "recibida", outbound: "realizada", minutes: (n) => `${n} min`, unanswered: "Nadie contestó." },
 };
 
 interface NoteRow {
@@ -46,12 +53,21 @@ interface NoteRow {
   ended_at: Date | null;
   summary: string | null;
   language: string | null;
+  end_reason: string | null;
   erased: boolean;
 }
 
-/** A nota como o CRM vai mostrar: uma linha de cabeçalho e o resumo. Hora em UTC, com o fuso escrito. */
-export function noteBody(row: Pick<NoteRow, "direction" | "started_at" | "ended_at" | "summary" | "language">): string {
+/**
+ * A nota como o CRM vai mostrar: uma linha de cabeçalho e o resumo. Hora em UTC, com o fuso escrito.
+ * A ligação feita que ninguém atendeu (issue 769) não tem resumo nem duração: leva só o cabeçalho e a
+ * frase fixa, no idioma do agente. Nada de fala, porque não houve.
+ */
+export function noteBody(row: Pick<NoteRow, "direction" | "started_at" | "ended_at" | "summary" | "language"> & { end_reason?: string | null }): string {
   const words = HEADER[spokenLanguageOf(row.language)];
+  if (unanswered(row)) {
+    const when = `${row.started_at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+    return `${[words.title, words.outbound, when].join(" · ")}\n\n${words.unanswered}`.slice(0, DESKCOMM_NOTE_MAX);
+  }
   const minutes = row.ended_at ? Math.max(1, Math.round((row.ended_at.getTime() - row.started_at.getTime()) / 60000)) : null;
   const when = `${row.started_at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
   const header = [words.title, row.direction === "inbound" ? words.inbound : words.outbound, when, ...(minutes === null ? [] : [words.minutes(minutes)])].join(" · ");
@@ -90,14 +106,14 @@ const routine: Routine = {
       const enabled = await q.one<{ value: unknown }>("select value from settings where key = $1", [CRM_CALL_NOTE_SETTING]);
       if (enabled?.value !== true) return { refused: "off" };
       const row = await q.one<NoteRow>(
-        `select c.direction, c.from_e164, c.to_e164, c.started_at, c.ended_at, c.summary, a.language, c.erased_at is not null as erased
+        `select c.direction, c.from_e164, c.to_e164, c.started_at, c.ended_at, c.summary, a.language, c.end_reason, c.erased_at is not null as erased
            from calls c left join agents a on a.id = c.agent_id where c.id = $1`,
         [callId],
       );
       if (!row) throw new Error(`Call ${callId} not found in this organization`);
       if (row.erased) return { refused: "erased" };
       const phone = row.direction === "inbound" ? row.from_e164 : row.to_e164;
-      if (!phone || !row.summary) return { refused: "no_number" };
+      if (!phone || (!row.summary && !unanswered(row))) return { refused: "no_number" };
       return { connector: await loadWhatsAppConnector(q, deps.secretKey), phone, body: noteBody(row) };
     });
     if ("refused" in ready) return record({ ok: false, reason: ready.refused, retrying: false });
