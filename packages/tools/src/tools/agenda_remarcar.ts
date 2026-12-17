@@ -6,6 +6,7 @@ import type { ToolDeps } from "../deps";
 export function createAgendaRemarcar(deps: ToolDeps = {}) {
   return defineTool({
     name: "agenda_remarcar",
+    effect: "outside",
     available: deps.agenda !== undefined,
     needsAgenda: true,
     description:

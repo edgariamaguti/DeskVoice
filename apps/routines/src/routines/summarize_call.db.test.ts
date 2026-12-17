@@ -1,7 +1,8 @@
-import { createAccount, recordEvent, withOrg, withSystem, type CallEventKind } from "@deskvoice/core";
+import { createAccount, encryptSecret, recordEvent, withOrg, withSystem, type CallEventKind } from "@deskvoice/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ANALYSIS_SETTING, AUTO_TRANSCRIPTION_SETTING, OUTCOME_SETTING, TRANSCRIPTION_SETTING } from "@deskvoice/voice-engine";
-import { createCall, createOrganization, depsFor, openTestDbs, putSetting, putWhatsAppConnector, t0, task, tasksOf } from "../../test/helpers";
+import { createCall, createOrganization, depsFor, openTestDbs, putSetting, putWhatsAppConnector, secretKey, t0, task, tasksOf } from "../../test/helpers";
+import { enqueueCallReports } from "./deliver_webhook";
 import summarizeCall, { OWNER_NOTICE_BODY, OWNER_NOTICE_SETTING, extractiveSummary } from "./summarize_call";
 
 const { app, owner } = openTestDbs();
@@ -240,6 +241,41 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
 
     expect(await avisosDe(org)).toHaveLength(0);
     expect(await summaryOf(callId)).toContain("Desfecho:");
+  });
+
+  // Decisão 0024, 1A: a ligação de teste sem efeitos reais não sai da instalação depois de acabar.
+  it("ligação de teste do playground: sem efeitos reais, nem o aviso ao dono nem o call.report; com efeitos reais, os dois", async () => {
+    const relatoriosDe = (organizationId: string): Promise<number> =>
+      withSystem(app, async (q) => (await q.many("select id from tasks where organization_id = $1 and kind = 'deliver_webhook'", [organizationId])).length);
+    const testeCom = async (realEffects: boolean): Promise<{ org: string; callId: string }> => {
+      const org = await createOrganization(app, `playground efeitos ${realEffects}`);
+      await putWhatsAppConnector(app, org);
+      await ligar(org);
+      await dono(org, DONO);
+      await putSetting(app, org, "webhooks.allowed", [{ name: "crm", url: "https://crm.example.com/calls", token: encryptSecret("tok-de-teste", secretKey), events: ["call.report"] }]);
+      const callId = await createCall(app, org, t0);
+      await withSystem(app, async (q) => {
+        const agent = await q.one<{ id: string }>("insert into agents (organization_id, name, engine) values ($1, 'Recepção', 'simulated') returning id", [org]);
+        await q.exec("update calls set channel = 'web', agent_id = $2 where id = $1", [callId, agent?.id]);
+        await q.exec("insert into playground_sessions (organization_id, agent_id, call_id, real_effects) values ($1, $2, $3, $4)", [org, agent?.id, callId, realEffects]);
+      });
+      await recordIn(org, callId, [["transcript_user", { text: "Alô?" }]]);
+      await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
+      return { org, callId };
+    };
+
+    const segurado = await testeCom(false);
+    // O caminho da leitura do desfecho (`classify_call_outcome`) chega ao mesmo `enqueueCallReports`.
+    await withOrg(app, segurado.org, (q) => enqueueCallReports(q, segurado.callId, t0));
+    expect(await avisosDe(segurado.org)).toHaveLength(0);
+    expect(await entregasDe(segurado.org)).toBe(0);
+    expect(await relatoriosDe(segurado.org)).toBe(0);
+    expect(await summaryOf(segurado.callId)).toContain("Desfecho:");
+
+    const real = await testeCom(true);
+    expect(await avisosDe(real.org)).toHaveLength(1);
+    expect(await entregasDe(real.org)).toBe(1);
+    expect(await relatoriosDe(real.org)).toBe(1);
   });
 });
 

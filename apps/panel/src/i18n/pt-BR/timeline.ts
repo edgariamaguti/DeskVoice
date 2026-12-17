@@ -371,6 +371,7 @@ const timeline = {
     },
     transcript_discarded: "A transcrição de um trecho só repetia o vocabulário do agente ({words} palavras) e foi descartada: não era fala de quem ligou.",
     caller_audio_missing: "A ligação ficou {seconds} s conectada pelo WhatsApp e nenhum som de quem ligou chegou. Pode ser só quem ligou que ficou calado esse tempo todo.",
+    media_not_connected: "A ligação foi atendida pelo WhatsApp, mas o áudio nunca chegou a conectar: nem quem ligou nem o agente se ouviram. Se quem ligou desligou logo depois de atender, é só isso.",
     memory_loaded: "O agente recebeu a memória do número: {notes} notas e {followUps} pendências, {chars} caracteres.",
     drop_follow_up: {
       engine_failed: "A ligação caiu porque o sistema falhou.",

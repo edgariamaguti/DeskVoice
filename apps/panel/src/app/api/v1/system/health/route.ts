@@ -98,6 +98,8 @@ export const GET = handlePublic({}, async ({ request, deps }) => {
     // apagam o aviso. A ligação com o evento sempre conta. Sem ele, a régua é `ended_at - answered_at`,
     // com folga: `answered_at` é gravado antes de a mídia conectar, e `ended_at` depois de ela soltar,
     // então essa diferença é maior que o tempo conectado que a medição usa.
+    // A ligação em que a mídia nunca conectou (`media_not_connected`, DESA-666, #761) não teve
+    // medição nenhuma: não acende nem apaga o aviso, de qualquer duração.
     const lastAnswered = since
       ? await org((q) =>
           q.one<{ at: Date; callerAudioMissing: boolean }>(
@@ -107,7 +109,8 @@ export const GET = handlePublic({}, async ({ request, deps }) => {
                  select exists (select 1 from call_events e where e.call_id = c.id and e.kind = 'caller_audio_missing') as missing
                ) m
               where c.channel = 'whatsapp' and c.started_at >= $1 and c.answered_at is not null
-                and (m.missing or (c.ended_at is not null and c.ended_at - c.answered_at >= make_interval(secs => $2)))
+                and (m.missing or (c.ended_at is not null and c.ended_at - c.answered_at >= make_interval(secs => $2)
+                  and not exists (select 1 from call_events e where e.call_id = c.id and e.kind = 'media_not_connected')))
               order by c.started_at desc
               limit 1`,
             [since, MEASURED_CALL_SECONDS],

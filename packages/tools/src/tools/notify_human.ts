@@ -8,6 +8,7 @@ const URGENCY_LABEL = { low: "Aviso", normal: "Aviso", high: "URGENTE" } as cons
 
 export default defineTool({
   name: "notify_human",
+  effect: "outside",
   description:
     "Deixa um aviso para a equipe humana (no painel e, se configurado, no WhatsApp) e segue a conversa sem esperar resposta. Use para registrar um recado, um pedido de retorno ou algo que a equipe precisa saber depois. NÃO use quando você precisa de uma resposta para continuar (use request_approval) nem quando a pessoa quer falar com alguém agora (use transfer_to_human).",
   inputSchema: z.object({

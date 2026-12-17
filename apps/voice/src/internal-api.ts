@@ -33,7 +33,7 @@ export interface InternalApiHandlers {
    */
   agentTestState(input: { organizationId: string; agentId: string }): Promise<{ textMode: boolean; configHash: string | null } | Refusal>;
   /** Chamada pelo navegador: cria a chamada e o token de uso único que abre o WebSocket dela. */
-  web(input: { organizationId: string; agentId: string; userId: string }): Promise<{ callId: string; token: string; expiresInSeconds: number } | Refusal>;
+  web(input: { organizationId: string; agentId: string; userId: string; playground?: { scenarioId: string | null; realEffects: boolean } }): Promise<{ callId: string; token: string; expiresInSeconds: number; playgroundSessionId?: string } | Refusal>;
   /** Para a gravação de uma chamada em curso, a pedido de quem está no painel. */
   stopRecording(input: { organizationId: string; callId: string; userId: string; reason: string | null }): Promise<{ recording: RecordingStop } | Refusal>;
   /** Ligação pelo WhatsApp: o estado do número no WaCalls, conectar por QR Code e desconectar. */
@@ -53,7 +53,8 @@ const MAX_BODY_BYTES = 64 * 1024;
 const organization = z.strictObject({ organizationId: z.uuid() });
 const outbound = z.strictObject({ organizationId: z.uuid(), agentId: z.uuid(), toE164: z.string().min(1).max(40) });
 const simulate = z.strictObject({ organizationId: z.uuid(), agentId: z.uuid(), fromE164: z.string().regex(/^\+[1-9]\d{7,14}$/).nullable().optional() });
-const web = z.strictObject({ organizationId: z.uuid(), agentId: z.uuid(), userId: z.uuid() });
+const webPlayground = z.strictObject({ scenarioId: z.uuid().nullable(), realEffects: z.boolean() });
+const web = z.strictObject({ organizationId: z.uuid(), agentId: z.uuid(), userId: z.uuid(), playground: webPlayground.optional() });
 const agentTestRun = z.strictObject({ organizationId: z.uuid(), testId: z.uuid(), requestedBy: z.uuid().nullable() });
 const agentTestState = z.strictObject({ organizationId: z.uuid(), agentId: z.uuid() });
 const stopRecording = z.strictObject({ organizationId: z.uuid(), callId: z.uuid(), userId: z.uuid(), reason: z.string().max(300).nullable() });

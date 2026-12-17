@@ -9,6 +9,7 @@ const common = {
     costs: "Custos",
     team: "Equipe",
     settings: "Configurações",
+    playground: "Playground",
   },
   navGroups: {
     attend: "Atendimento",

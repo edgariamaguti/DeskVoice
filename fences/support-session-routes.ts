@@ -56,6 +56,14 @@ export const SUPPORT_SESSION_ROUTES: SupportSessionRoute[] = [
   forbid("installation/admins", "POST", "dá o papel da instalação a uma conta: acesso que sobrevive"),
   forbid("installation/admins/[id]", "DELETE", "mexe em quem administra a instalação"),
 
+  // O Playground de Ligação (spec de 16/12/2026): sessão de suporte não liga teste nem muda a
+  // biblioteca de cenários da organização.
+  forbid("playground/scenarios", "POST", "muda a biblioteca de cenários da organização, que sobrevive à sessão de suporte"),
+  forbid("playground/scenarios/[id]", "PATCH", "muda a biblioteca de cenários da organização"),
+  forbid("playground/scenarios/[id]", "DELETE", "apaga um cenário da organização"),
+  forbid("playground/sessions", "POST", "o vínculo de suporte não abre chamada de teste com gasto de provedor na organização"),
+  forbid("playground/sessions/[id]", "PATCH", "grava avaliação numa sessão da organização; toda rota do Playground que escreve é recusada à sessão de suporte, e só as leituras (GET) ficam abertas"),
+
   // O servidor.
   forbid("system/update", "POST", "dúvida: pede a atualização da instalação inteira com a senha da conta"),
   allow("system/agent", "POST", "rota sem sessão: o agente de atualização se autentica pelo segredo"),

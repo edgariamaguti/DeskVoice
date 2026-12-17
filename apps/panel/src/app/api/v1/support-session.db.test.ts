@@ -137,7 +137,7 @@ const REQUESTS: Record<string, (s: Scene) => Prepared> = {
   "DELETE team/users/[id]": (s) => ({ params: { id: s.operator.id }, works: true }),
   "POST invites/[token]/accept": (s) => ({ params: { token: s.invite.token }, body: { name: "Convidada", password: "a-long-enough-password" }, works: true }),
   "POST installation/organizations/[id]/invite": (s) => ({ params: { id: s.other }, body: { email: `owner-${randomUUID()}@example.test`, name: "Dona" }, works: true }),
-  "POST installation/admins": () => ({ params: {}, body: { email: `admin-${randomUUID()}@example.test` } }),
+  "POST installation/admins": () => ({ params: {}, body: { email: `admin-${randomUUID()}@example.test`, organization: "Qualquer" } }),
   "POST auth/password": () => ({ params: {}, body: { current: PASSWORD, new: "another-long-enough-password" }, works: true }),
   "PATCH auth/me": () => ({ params: {}, body: { phone: "+5531999990002", whatsapp: "+5531999990002" }, works: true }),
   "POST auth/switch": (s) => ({ params: {}, body: { organizationId: s.other } }),

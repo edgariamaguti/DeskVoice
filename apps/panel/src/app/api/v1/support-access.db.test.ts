@@ -14,6 +14,7 @@ import { POST as endSupport } from "./auth/support/end/route";
 import { POST as switchOrganization } from "./auth/switch/route";
 import { GET as owners } from "./follow-ups/owners/route";
 import { DELETE as revokeAdmin } from "./installation/admins/[id]/route";
+import { GET as adminCandidate } from "./installation/admins/candidate/route";
 import { GET as installationAdmins } from "./installation/admins/route";
 import { GET as installationEvents } from "./installation/events/route";
 import { GET as organizations } from "./installation/organizations/route";
@@ -135,6 +136,8 @@ describe("entering an organization as installation support", () => {
     await enter(s.supporter.cookie, s.b);
     expect(refusal(await enter(s.supporter.cookie, s.c))).toEqual([403, SUPPORT_SESSION_FORBIDDEN]);
     for (const read of [organizations, installationEvents, installationAdmins]) expect(refusal(await call(read, { cookie: s.supporter.cookie }))).toEqual([403, SUPPORT_SESSION_FORBIDDEN]);
+    // O cartão da conta que iria para a lista também: o e-mail é de uma conta que existe.
+    expect(refusal(await call(adminCandidate, { cookie: s.supporter.cookie, query: `?email=${encodeURIComponent(s.supporter.email)}` }))).toEqual([403, SUPPORT_SESSION_FORBIDDEN]);
     expect(refusal(await call(suspensionPreview, { cookie: s.supporter.cookie, params: { id: s.b } }))).toEqual([403, SUPPORT_SESSION_FORBIDDEN]);
     expect(refusal(await call(switchOrganization, { method: "POST", cookie: s.supporter.cookie, body: { organizationId: s.a } }))).toEqual([403, SUPPORT_SESSION_FORBIDDEN]);
     const selector = await call(myOrganizations, { cookie: s.supporter.cookie });

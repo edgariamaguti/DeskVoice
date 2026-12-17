@@ -343,6 +343,7 @@ describe("o motor pipeline na pasta: listado desligado, e nunca o motor de um ag
     "keyCheck",
     "priceCheckedOn",
     "priceSource",
+    "centsPerMinute",
   ].sort();
   type EngineView = Record<string, unknown> & { id: string };
 

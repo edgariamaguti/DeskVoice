@@ -155,3 +155,54 @@ test("com a lista explícita, a dona de outra organização volta de /settings/s
   expect(paths).toEqual(["/settings/system", "/settings"]);
   expect((await page.goto("/installation/update"))?.status()).toBe(404);
 });
+
+// Pôr alguém na lista de quem administra a instalação: a tela mostra de qual organização a conta
+// veio, e a pessoa só entra na lista depois que quem põe digita o nome dessa organização. A
+// conferência é do servidor: com o nome errado, ninguém entra, e a recusa diz a origem.
+test("pôr na lista de quem administra mostra a origem da conta e só põe com o nome dela digitado", async ({ page }) => {
+  const id = unique();
+  const organization = `Cliente D ${id}`;
+  const email = `dona-d-${id}@example.test`;
+  const admins = installation.admins;
+
+  await signIn(page);
+  await page.goto("/installation");
+  await createOrganization(page, organization);
+  const link = await firstOwnerLink(page, organization, email);
+  const accepted = await page.request.post(`/api/v1/invites/${pathOf(link).split("/invite/")[1] ?? ""}/accept`, { data: { name: `Dona D ${id}`, password: `senha de teste ${id}` } });
+  expect(accepted.status(), "the new owner could not accept the invite").toBe(200);
+
+  // A aceitação trocou a sessão do navegador: volta quem administra a instalação.
+  await page.context().clearCookies();
+  await signIn(page);
+  await page.goto("/installation/admins");
+  const addForm = page.locator("form").filter({ has: page.getByRole("button", { name: admins.add, exact: true }) });
+  await addForm.getByLabel(admins.email, { exact: true }).fill(email);
+  await addForm.getByRole("button", { name: admins.add, exact: true }).click();
+
+  // O cartão: a origem e as organizações, e o botão de confirmar desligado com o campo vazio.
+  const card = page.getByRole("region", { name: admins.cardTitle });
+  await expect(card.getByText(fill(admins.origin, { name: organization }), { exact: true })).toBeVisible();
+  const field = card.getByRole("textbox", { name: `${admins.confirmLabel} ${admins.confirmHint}`, exact: true });
+  await expect(field).toHaveValue("");
+  const confirm = card.getByRole("button", { name: admins.confirm, exact: true });
+  await expect(confirm).toBeDisabled();
+
+  // O nome errado: a recusa diz de onde a conta veio, e ninguém entra na lista.
+  await field.fill(`Outra ${id}`);
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(card.getByText(fill(installation.errors.organization_mismatch, { origin: organization }), { exact: true })).toBeVisible();
+  const list = async () => ((await (await page.request.get("/api/v1/installation/admins")).json()) as { data: { admins: Array<{ email: string; accountId: string }> } }).data.admins;
+  expect((await list()).map((admin) => admin.email)).not.toContain(email);
+
+  // O nome certo: entra na lista.
+  await field.fill(organization);
+  await confirm.click();
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  const added = (await list()).find((admin) => admin.email === email);
+  expect(added, "the account was not added to the list").toBeTruthy();
+
+  // Devolve a lista como estava.
+  expect((await page.request.delete(`/api/v1/installation/admins/${added?.accountId ?? ""}`)).status()).toBe(200);
+});

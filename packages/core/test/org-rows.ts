@@ -91,6 +91,16 @@ export function organizationFactories(nextAccount: () => string): Record<string,
     outbound_policy: (organization_id) => ({ organization_id }),
     do_not_call: (organization_id) => ({ organization_id, e164: `+55${Math.floor(1e10 + Math.random() * 9e10)}` }),
     usage_ledger: (organization_id, p) => ({ organization_id, call_id: p.calls?.id, engine: "simulated", at }),
+    // O Playground de ligação (#771): o cenário, e a sessão que aponta para agente, cenário e chamada.
+    playground_scenarios: (organization_id) => ({ organization_id, slug: unique("scenario"), name: "Cenário", created_at: at, updated_at: at }),
+    playground_sessions: (organization_id, p) => ({
+      organization_id,
+      agent_id: p.agents?.id,
+      scenario_id: p.playground_scenarios?.id,
+      call_id: p.calls?.id,
+      user_id: p.users?.id,
+      created_at: at,
+    }),
     // Encerrado de propósito: só cabe um pedido ABERTO na instalação inteira, e aqui há duas organizações.
     update_requests: (organization_id, p) => ({ organization_id, requested_by: p.users?.id, status: "succeeded", from_version: "0.1.0", target_version: "0.2.0" }),
     update_agent_status: (organization_id) => ({ organization_id, last_seen_at: at, announced_version: "0.1.0" }),

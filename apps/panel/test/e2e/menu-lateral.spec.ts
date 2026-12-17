@@ -61,6 +61,7 @@ const HREFS: Array<[string, string]> = [
   [common.nav.approvals, "/approvals"],
   [common.nav.followUps, "/follow-ups"],
   [common.nav.agents, "/agents"],
+  [common.nav.playground, "/playground"],
   [common.nav.line, "/line"],
   [common.nav.outbound, "/outbound"],
   [common.nav.costs, "/costs"],

@@ -1,4 +1,4 @@
-import { enqueueTask, withOrg, type CallStatus, type OrgQuery } from "@deskvoice/core";
+import { enqueueTask, playgroundForCall, withOrg, type CallStatus, type OrgQuery } from "@deskvoice/core";
 import { hasWhatsAppConnector } from "@deskvoice/tools";
 import {
   ANALYSIS_SETTING,
@@ -79,13 +79,15 @@ export const OWNER_NOTICE_BODY = "Uma ligação terminou. O resumo está no pain
  * Avisa pelo WhatsApp quem opera a instalação de que uma ligação terminou.
  *
  * Só avisa com o aviso ligado na tela, conector de WhatsApp configurado e alguém com número
- * cadastrado. Faltando qualquer um, nada acontece: o resumo fica só no painel.
+ * cadastrado. Faltando qualquer um, nada acontece: o resumo fica só no painel. A ligação de teste do
+ * playground sem efeitos reais também não avisa (decisão 0024, 1A): o teste não sai da instalação.
  *
  * `owner_notified_at` é o cadeado: a fila reexecuta `summarize_call`, e quem ganha o
  * `update` condicional é quem cria o aviso. Sem ele, um retry vira mensagem repetida no
  * WhatsApp do dono — e o WhatsApp não tem desfazer.
  */
 async function notifyOwner(q: OrgQuery, callId: string, now: Date): Promise<void> {
+  if ((await playgroundForCall(q, callId))?.realEffects === false) return;
   const enabled = await q.one<{ value: unknown }>("select value from settings where key = $1", [OWNER_NOTICE_SETTING]);
   if (enabled?.value !== true || !(await hasWhatsAppConnector(q))) return;
   const target = await ownerToNotify(q);

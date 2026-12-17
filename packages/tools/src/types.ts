@@ -11,6 +11,13 @@ export interface ToolContext {
    * a ferramenta fala por `say` e do texto pronto para ler em voz alta (o horário da agenda).
    */
   language: string;
+  /**
+   * `true` nas sessões de playground sem "efeitos reais": as ferramentas que escrevem fora do
+   * sistema (`effect: "outside"`) não agem — o `runTool` devolve que foi anotado e a linha do tempo
+   * marca `withheld`. O WhatsApp de `notifyHumans` também fica segurado. Omitido ou `false`: como
+   * sempre foi.
+   */
+  withholdEffects?: boolean;
   q: OrgQuery;
   clock: Clock;
   telephony: {
@@ -93,6 +100,11 @@ export interface ToolResult {
    */
   outcome?: "unknown";
   /**
+   * `true` na recusa da sessão de playground sem efeitos reais: nada saiu nem foi gravado, e a
+   * linha do tempo mostra que a chamada foi segurada. Só existe nesse caminho.
+   */
+  withheld?: boolean;
+  /**
    * Por que a ferramenta recusou, só para o operador: o `runTool` grava no `tool_result` e tira do que
    * devolve, e o modelo nunca o recebe. `call_webhook` usa para separar o nome que não existe na central
    * (`unknown_name`) do que existe mas está fora da lista do agente (`not_allowed_for_agent`), recusas
@@ -153,5 +165,12 @@ export interface Tool<Input = unknown> {
    * devolve `serverMs`, o tempo do servidor, que a linha do tempo mostra.
    */
   server?: string;
+  /**
+   * `"outside"`: a ferramenta escreve fora do sistema (agenda, WhatsApp, webhook, tarefa, aviso à
+   * equipe, pedido de aprovação, transferência a um humano), e é essa a lista que a sessão de
+   * playground sem efeitos reais segura no `runTool`. Omitido: a ferramenta só mexe no estado da
+   * ligação ou lê.
+   */
+  effect?: "outside";
   run(input: Input, ctx: ToolContext): Promise<ToolResult>;
 }

@@ -83,15 +83,21 @@ export async function createUser(app: Db, organizationId: string, role: Role): P
   passwordHash ??= hashPassword(PASSWORD);
   const hash = await passwordHash;
   const email = `${role}-${randomUUID()}@example.test`;
-  // A conta só o papel de sistema cria; o vínculo nasce pela organização, como antes.
-  const accountId = await withSystem(app, (q) => createAccount(q, { email, passwordHash: hash }));
+  // A conta só o papel de sistema cria; o vínculo nasce pela organização, como antes. O vínculo leva
+  // o `created_at` da conta, como o de `createMember`, que grava os dois na mesma transação: é o
+  // vínculo de nascimento, de onde a conta veio.
+  const account = await withSystem(app, async (q) => {
+    const id = await createAccount(q, { email, passwordHash: hash });
+    return q.one<{ id: string; createdAt: string }>(`select id, created_at::text as "createdAt" from accounts where id = $1`, [id]);
+  });
   return withOrg(app, organizationId, async (q) => {
-    const row = await q.one<{ id: string }>("insert into users (organization_id, account_id, email, name, role) values ($1, $2, $3, $4, $5) returning id", [
+    const row = await q.one<{ id: string }>("insert into users (organization_id, account_id, email, name, role, created_at) values ($1, $2, $3, $4, $5, $6::timestamptz) returning id", [
       organizationId,
-      accountId,
+      account?.id,
       email,
       `Test ${role}`,
       role,
+      account?.createdAt,
     ]);
     const id = row?.id ?? "";
     const token = await createSession(q, { id, organizationId }, NOW);

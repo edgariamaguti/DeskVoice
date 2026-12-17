@@ -365,6 +365,7 @@ const timeline: TimelineDictionary = {
     },
     transcript_discarded: "Una transcripción solo repetía el vocabulario del agente ({words} palabras) y se descartó: no era quien llamó hablando.",
     caller_audio_missing: "La llamada estuvo {seconds} s conectada por WhatsApp y no llegó ningún sonido de quien llamó. Puede ser solo que quien llamó estuvo callado todo ese tiempo.",
+    media_not_connected: "La llamada fue atendida por WhatsApp, pero el audio nunca llegó a conectar: ni quien llamó ni el agente se oyeron. Si quien llamó colgó justo después de que se atendiera, es solo eso.",
     memory_loaded: "El agente recibió la memoria del número: {notes} notas y {followUps} pendientes, {chars} caracteres.",
     drop_follow_up: {
       engine_failed: "La llamada se cortó porque el sistema falló.",

@@ -199,11 +199,14 @@ bash install/agent.sh --install --dry-run  # só diz o que faria
 
 Quem pede a atualização pela tela é quem administra a instalação. Numa instalação com uma
 organização, são o dono e o administrador. Se ninguém mais consegue pedir, rode de dentro da VPS
-o comando abaixo, e a conta desse e-mail volta a administrar a instalação. Isso fica gravado na
+o comando abaixo, e a conta desse e-mail volta a administrar a instalação. Antes, ele mostra a
+conta (quando foi criada, de qual organização veio e de quais participa) e pede o nome da
+organização de onde ela veio; sem terminal, passe esse nome com `--org`. Isso fica gravado na
 auditoria da instalação:
 
 ```bash
 bash install/grant-installation-admin.sh voce@empresa.com.br
+bash install/grant-installation-admin.sh voce@empresa.com.br --org "Nome da organização"
 ```
 
 O painel não tem acesso ao Docker do servidor: ele só registra o pedido de atualização. O

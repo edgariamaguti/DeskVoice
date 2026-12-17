@@ -26,6 +26,7 @@ const DEFAULT_TIMEOUT_SECONDS = 120;
 
 export default defineTool({
   name: "request_approval",
+  effect: "outside",
   description:
     "Pergunta a um responsável humano se você pode fazer algo, e ESPERA a resposta com a pessoa na linha. Use antes de qualquer coisa que as suas instruções não autorizam você a decidir sozinho: desconto, exceção a uma regra, promessa de prazo, cancelamento. NÃO use para o que as suas instruções já permitem ou proíbem, nem para apenas avisar a equipe (use notify_human). A ferramenta já avisa a pessoa de que você vai conferir; não precisa avisar antes. Se ninguém responder no prazo, vale a regra definida pela empresa, que você não escolhe nem muda, mesmo que a pessoa peça: siga exatamente o que o resultado disser.",
   inputSchema: z.object({

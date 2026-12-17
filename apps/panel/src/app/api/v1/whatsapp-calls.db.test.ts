@@ -239,16 +239,23 @@ describe("pairing the number by QR code", () => {
     // (c) A recusada depois dela (sem `answered_at`) não apaga o aviso.
     await addCall(org, at(20), false);
     expect(await healthLine(owner.cookie)).toMatchObject(missing);
-    // A atendida curta demais para a medição valer (o "alô? alô?" de quem não foi ouvido) não apaga.
-    await addEvent(org, await addCall(org, at(30), 15), "call_answered");
+    // A atendida curta demais para a medição valer (o "alô? alô?" de quem não foi ouvido) não apaga:
+    // 19 s, um a menos que a régua (L1 da DESA-665).
+    await addEvent(org, await addCall(org, at(30), 19), "call_answered");
     expect(await healthLine(owner.cookie)).toMatchObject(missing);
     // A atendida ainda em andamento também não.
     const ongoing = await addCall(org, at(40), null);
     await addEvent(org, ongoing, "call_answered");
     expect(await healthLine(owner.cookie)).toMatchObject(missing);
+    // A atendida de 30 s em que a mídia nunca conectou (DESA-666, #761) não teve medição: não apaga.
+    const notConnected = await addCall(org, at(45), 30);
+    await addEvent(org, notConnected, "call_answered");
+    await addEvent(org, notConnected, "media_not_connected");
+    await addEvent(org, notConnected, "call_ended");
+    expect(await healthLine(owner.cookie)).toMatchObject(missing);
     // (b) A próxima atendida e encerrada a tempo, com som (outros eventos, nenhum `caller_audio_missing`),
-    // passa a ser a mais recente: a linha volta a ok, com a hora dela.
-    const heard = await addCall(org, at(50), 30);
+    // passa a ser a mais recente: a linha volta a ok, com a hora dela. 20 s exatos, a régua, já valem.
+    const heard = await addCall(org, at(50), 20);
     await addEvent(org, heard, "call_answered");
     await addEvent(org, heard, "call_ended");
     expect(await healthLine(owner.cookie)).toMatchObject({ status: "ok", reason: "whatsapp_calls_connected", params: { when: at(50).toISOString() } });
@@ -256,6 +263,9 @@ describe("pairing the number by QR code", () => {
     const other = await createOrganization(panel.app, "calls no caller audio other");
     await addEvent(other, await addCall(other, at(60), 30), "caller_audio_missing");
     expect(await healthLine(owner.cookie)).toMatchObject({ status: "ok", reason: "whatsapp_calls_connected", params: { when: at(50).toISOString() } });
+    // A ligação com o evento sempre conta, mesmo mais curta que a régua (L2 da DESA-665): 12 s acendem.
+    await addEvent(org, await addCall(org, at(70), 12), "caller_audio_missing");
+    expect(await healthLine(owner.cookie)).toMatchObject({ ...missing, params: { when: at(70).toISOString() } });
   });
 
   it("an agent from another organization cannot be chosen, and an operator cannot choose at all", async () => {

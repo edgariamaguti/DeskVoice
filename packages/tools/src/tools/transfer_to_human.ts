@@ -18,6 +18,7 @@ export default defineTool({
         `Resumo para o humano que vai atender: quem é a pessoa, o que ela quer e o que já foi feito ou combinado. Ele não ouviu a conversa. Até ${TEXT_MAX.transferSummary} caracteres.`,
       ),
   }),
+  effect: "outside",
   async run(input, ctx) {
     // Sem `transfer_started`: registrar uma transferência que não aconteceu seria falso.
     if (!ctx.telephony.canTransfer) {

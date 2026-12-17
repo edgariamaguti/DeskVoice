@@ -188,7 +188,7 @@ describe("one request at a time, and every request ends", () => {
     const second = await newOrg("update single B", true, false);
     // A segunda organização não é a fundadora: o dono dela só pede porque recebeu a marca.
     expect(refusal(await ask(second.owner.cookie))).toEqual([403, "forbidden"]);
-    await grantInstallationAdmin(panel.app, second.owner.email, NOW);
+    await grantInstallationAdmin(panel.app, second.owner.email, "update single B", NOW);
     expect((await ask(first.owner.cookie)).status).toBe(200);
     expect(refusal(await ask(first.owner.cookie))).toEqual([409, "update_in_progress"]);
     expect(refusal(await ask(second.owner.cookie))).toEqual([409, "update_in_progress"]);
@@ -345,7 +345,7 @@ describe("nobody is updated to a version they did not confirm", () => {
     expect(refusal(await ask(silent.owner.cookie))).toEqual([409, "update_target_changed"]);
     const { owner } = await newOrg("update stale screen", true, false);
     // A segunda organização do teste não é a fundadora: o dono dela pede porque recebeu a marca.
-    await grantInstallationAdmin(panel.app, owner.email, NOW);
+    await grantInstallationAdmin(panel.app, owner.email, "update stale screen", NOW);
     await speak({ version: "0.1.0", target: "0.3.0" });
     expect(refusal(await ask(owner.cookie))).toEqual([409, "update_target_changed"]);
     await speak({ version: "0.2.0" });

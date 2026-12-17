@@ -1,10 +1,12 @@
 # 0023: A agenda do CRM chega à ligação pela organização
 
-- **Estado:** proposta
+- **Estado:** aceita em 2026-12-17. O dono autorizou, em 17/12/2026, seguir a recomendação dos pedidos de
+  decisão abertos enquanto não pode responder, e o pedido do #767 recomendava mesclar. Entrou no
+  [#767](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/767) (`4332bca`).
 - **Data:** 2026-12-14
 - **Quem decidiu:** proposta na issue
   [#330](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/330), fatia 1b, seguindo a regra 1
-  da resposta de desenho de 24/11/2026. Fica aceita com a palavra do dono do projeto no PR.
+  da resposta de desenho de 24/11/2026.
 - **Atualiza:** [`0022`](0022-conector-com-o-deskcomm-pelo-mcp.md)
 
 ## Contexto
@@ -58,3 +60,7 @@ organizações, o que a 0022 proíbe.
   envio de mensagem já faz.
 - **Uma ferramenta marcada pode sumir depois.** Se a organização tirar o `crmUrl`, as de agenda
   marcadas no agente deixam de ir ao motor, como acontece hoje com uma ferramenta MCP desmarcada.
+- **O token que não abre só aparece no log.** A tela lista as ferramentas de agenda pelo `crmUrl`,
+  sem decifrar o token. Num conector com `crmUrl` e um token que não se decifra, a tela oferece as
+  três para marcar, e a ligação segue sem elas. Hoje o único sinal disso é a linha de erro no log de
+  cada ligação. Uma linha na tela Saúde é a fatia seguinte.

@@ -11,6 +11,8 @@ import {
   loadCallerMemory,
   recordEvent,
   recordEventWithId,
+  playgroundContextBlock,
+  playgroundForCall,
   recordingPath,
   rememberedBlock,
   spokenLanguageOf,
@@ -520,6 +522,15 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
    * destino de uma passagem recebe os mesmos itens. `null` com a chave desligada ou sem item.
    */
   let memory: CallerMemory | null = null;
+  // Playground de Ligação (spec de 16/12/2026): a sessão de teste pelo navegador traz o perfil do
+  // lead como bloco de contexto nas instruções (só o perfil; o roteiro é da tela) e, sem o
+  // "efeitos reais" ligado, segura as ferramentas que escrevem fora. Nulo e `false` fora do
+  // playground: a chamada comum não muda em nada.
+  let playgroundBlock: string | null = null;
+  let withholdEffects = false;
+  // O roteiro do motor simulado (`simulated:` seguido de JSON) passa intacto, como em
+  // `composeInstructions`: qualquer texto colado nele quebraria o `JSON.parse` do motor.
+  const withPlayground = (instructions: string): string => (playgroundBlock === null || instructions.startsWith(SIMULATED_PREFIX) ? instructions : `${instructions}\n\n${playgroundBlock}`);
   /**
    * O filtro da fala de quem ligou (R12, fatia 6), lido uma vez no começo, como a memória. Ausente
    * (o de fábrica), nenhum pedido sai e nada muda na linha do tempo.
@@ -1126,6 +1137,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     callId,
     agentId: legAgentId,
     language: legLanguage,
+    withholdEffects,
     q,
     clock,
     telephony,
@@ -1291,7 +1303,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     const fitted = memory && fitCallerMemory(memory.notes, memory.followUps, lead);
     // O roteiro do motor simulado passa intacto, como em `composeInstructions`.
     const base = from.baseInstructions.startsWith(SIMULATED_PREFIX) ? from.baseInstructions : `${from.baseInstructions}\n\n${transferReturnInstruction(status)}`;
-    const instructions = composeInstructions(base, targets, undefined, fitted?.items ?? lead);
+    const instructions = withPlayground(composeInstructions(base, targets, undefined, fitted?.items ?? lead));
     const greeting = TRANSFER_RETURN_GREETINGS[spokenLanguageOf(row.language)];
     const piece = await choosePiece(row);
     const opened = await connectEngine(overrides?.engineId ?? row.engine, sessionConfig(row, instructions, greeting, enabled), row);
@@ -1868,7 +1880,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       const handoff = { fromName: from.agent.name, reason: input.reason, summary: input.summary };
       const lead = handoffItems(handoff);
       const fitted = memory && fitCallerMemory(memory.notes, memory.followUps, lead);
-      const instructions = composeInstructions(next.instructions, targets, handoff, fitted?.items ?? []);
+      const instructions = withPlayground(composeInstructions(next.instructions, targets, handoff, fitted?.items ?? []));
       // O trecho novo usa o analista do agente novo, ou nenhum: o do trecho anterior não passa adiante.
       const nextAnalyst = await openAnalyst(next);
       // A peça do agente novo, com a chave lida antes da troca: depois dela, nada espera.
@@ -2087,12 +2099,21 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   async function run(): Promise<void> {
     const first = (await q.one<AgentRow>(`select ${AGENT_COLUMNS} from agents where id = $1`, [agentId])) ?? undefined;
     agent = first;
-    const call = await q.one<{ direction: "inbound" | "outbound"; from_e164: string | null; to_e164: string | null; call_back_of: string | null }>(
-      "select direction, from_e164, to_e164, call_back_of from calls where id = $1",
+    const call = await q.one<{ direction: "inbound" | "outbound"; channel: string; from_e164: string | null; to_e164: string | null; call_back_of: string | null }>(
+      "select direction, channel, from_e164, to_e164, call_back_of from calls where id = $1",
       [callId],
     );
     if (!first || !call) throw new Error(`Agent ${agentId} or call ${callId} not found in organization ${organizationId}`);
     visited.push(first);
+    // Playground: só a chamada pelo navegador pode ter sessão de teste. A leitura é pelo índice
+    // único de `call_id`; fora da chamada web, nada é consultado.
+    if (call.channel === "web") {
+      const playground = await playgroundForCall(q, callId);
+      if (playground) {
+        withholdEffects = !playground.realEffects;
+        playgroundBlock = playground.persona ? playgroundContextBlock(playground.persona) : null;
+      }
+    }
 
     await event("call_started", { direction: call.direction, from: call.from_e164, to: call.to_e164, agentId, ...input.started });
     transport.onHangup(() => void finish({ status: "completed", endReason: "caller_hangup", callerGone: true, openTurn: openTurnNow(), callerSpokeAfterAsk }));
@@ -2140,7 +2161,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       {
         ...sessionConfig(
           first,
-          composeInstructions(baseInstructions, targets, undefined, memory?.items),
+          withPlayground(composeInstructions(baseInstructions, targets, undefined, memory?.items)),
           // O aviso vem antes de tudo, e os motores falam a abertura ao conectar: o aviso entra
           // na frente da saudação. Lição do DeskcommCRM: na ligação recebida quem atende fala
           // primeiro; na que nós fazemos, quem atende diz "alô" e o agente responde a isso, então

@@ -11,6 +11,7 @@ const common: CommonDictionary = {
     costs: "Costos",
     team: "Equipo",
     settings: "Configuración",
+    playground: "Playground",
   },
   navGroups: {
     attend: "Atención",

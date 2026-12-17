@@ -129,6 +129,12 @@ case "$args" in
   # Criar o dono: guarda a senha que veio pela entrada padrão e passa a existir um usuário.
   *"run create-owner"*) cat > "$FAKE_DIR/create_owner_stdin"; if [ -f "$FAKE_DIR/create_owner_fail" ]; then exit 1; fi; echo 1 > "$FAKE_DIR/users_count"; exit 0 ;;
   *" run --rm migrate"*) drain; exit "$(cat "$FAKE_DIR/migrate_exit" 2>/dev/null || echo 0)" ;;
+  # O comando que dá a marca de quem administra a instalação: cada chamada sai com o código da
+  # primeira linha de $FAKE_DIR/grant_exits (consumida; sem o arquivo, 0) e imprime $FAKE_DIR/grant_output.
+  *"run grant-installation-admin"*)
+    drain; answer grant_output; code=0
+    if [ -s "$FAKE_DIR/grant_exits" ]; then code="$(head -n 1 "$FAKE_DIR/grant_exits")"; sed '1d' "$FAKE_DIR/grant_exits" > "$FAKE_DIR/grant_exits.next"; mv "$FAKE_DIR/grant_exits.next" "$FAKE_DIR/grant_exits"; fi
+    exit "$code" ;;
   *"run reset-password"*) cat > "$FAKE_DIR/reset_stdin" 2>/dev/null || true; exit "$(cat "$FAKE_DIR/reset_exit" 2>/dev/null || echo 0)" ;;
   # Instalação parada que volta a rodar: com $FAKE_DIR/running_after_up, o `up` põe os contêineres de pé.
   *" up -d"*) if [ -f "$FAKE_DIR/running_after_up" ]; then cp "$FAKE_DIR/running_after_up" "$FAKE_DIR/running"; fi; if [ -f "$FAKE_DIR/entry_probe_after_up" ]; then cp "$FAKE_DIR/entry_probe_after_up" "$FAKE_DIR/entry_probe"; fi; drain; exit 0 ;;
