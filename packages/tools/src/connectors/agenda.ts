@@ -64,6 +64,33 @@ export interface BookRequest {
   callId: string;
 }
 
+/**
+ * Marcar o dia e a hora que a pessoa disse, numa ida só: a agenda confere se o horário está livre e,
+ * se estiver, marca. `day` e `time` são o dia civil e a hora local, no fuso da agenda, nunca um
+ * instante convertido pelo modelo.
+ */
+export interface BookAtRequest {
+  serviceType: string;
+  /** O dia civil, `YYYY-MM-DD`. */
+  day: string;
+  /** A hora local, `HH:mm`. */
+  time: string;
+  /** Quem será atendido: o número do registro da ligação, já em E.164. Nunca um argumento do modelo. */
+  callerE164: string;
+  callId: string;
+}
+
+/** O horário pedido estava livre e foi marcado, ou não estava, e nada foi gravado. */
+export type BookAtResult =
+  | { booked: true; appointment: AgendaAppointment }
+  | {
+      booked: false;
+      /** O fuso dos horários de `alternatives`. */
+      timezone: string;
+      /** Os horários livres do mesmo dia, para oferecer na mesma volta. Vazio: o dia não tem vaga. */
+      alternatives: AgendaSlot[];
+    };
+
 export interface RescheduleRequest {
   appointmentId: string;
   startsAt: string;
@@ -83,6 +110,8 @@ export type AgendaRefusal =
   | "slot_unavailable"
   /** O compromisso não existe nesta agenda, ou é gerido em outro sistema. */
   | "appointment_not_found"
+  /** O dia pedido já passou no fuso da agenda. */
+  | "in_the_past"
   /** Mais de um contato com o número de quem ligou: o cliente não escolhe, não cria e não marca. */
   | "ambiguous_contact"
   | "other";
@@ -114,4 +143,6 @@ export interface AgendaClient {
   freeSlots(request: FreeSlotsRequest): Promise<AgendaFreeSlots>;
   book(request: BookRequest): Promise<AgendaAppointment>;
   reschedule(request: RescheduleRequest): Promise<AgendaAppointment>;
+  /** Confere e marca o dia e a hora que a pessoa disse. Horário ocupado não é erro: volta `booked: false`. */
+  bookAt(request: BookAtRequest): Promise<BookAtResult>;
 }

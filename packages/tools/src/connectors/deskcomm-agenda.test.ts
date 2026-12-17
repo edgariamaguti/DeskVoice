@@ -66,6 +66,7 @@ function crmFalso(options: CrmFalsoOptions = {}) {
     crm_search_contacts: () => ({ contacts: [contato(CONTATO, QUEM_LIGOU)], cursor: null, has_more: false }),
     crm_book_appointment: () => MARCADO,
     crm_reschedule_appointment: () => ({ remarcado: true, compromisso: { ...MARCADO.compromisso, starts_at: "2026-11-20T17:00:00+00:00" } }),
+    crm_find_and_book_appointment: () => ({ ...MARCADO, inicio: "2026-11-19T17:00:00.000Z", dia: "2026-11-19", quando: "Qui 19/11 às 14:00", agenda_externa_nunca_lida: false }),
     ...options.tools,
   };
   const mcp = fakeMcp({
@@ -405,6 +406,60 @@ describe("cliente da agenda do DeskcommCRM", () => {
       ["resposta fora da forma", { tools: { crm_reschedule_appointment: () => ({ remarcado: true }) } }, "uncertain"],
     ])("%s: rejeita", async (_label, options, kind, refusal) => {
       await rejeita(cliente(crmFalso(options), { timeoutSeconds: 0.2 }).reschedule({ appointmentId: COMPROMISSO, startsAt: "2026-11-20T14:00:00-03:00", callId: "call-1" }), kind, refusal);
+    });
+  });
+
+  describe("marcar o horário pedido", () => {
+    const PEDIDO = { serviceType: "Visita de orçamento", day: "2026-11-19", time: "14:00", callerE164: QUEM_LIGOU, callId: "call-1" };
+    const OCUPADO = {
+      marcado: false,
+      motivo: "horario_indisponivel",
+      mensagem: "14:00 não está livre em 2026-11-19, e NADA foi marcado.",
+      horarios: [{ dia: "2026-11-19", inicio: "2026-11-19T19:00:00.000Z", fim: "2026-11-19T20:00:00.000Z", quando: "Qui 19/11 às 16:00" }],
+      total_de_horarios: 1,
+      ha_mais: false,
+      fuso_da_regra: "America/Sao_Paulo",
+      publicou_horarios: true,
+      fuso_suposto: false,
+      fontes_defasadas: [],
+      agenda_externa_nunca_lida: false,
+    };
+
+    it("acha o tipo e o contato, e confere e marca numa chamada, com a chave de idempotência e o dia e a hora como vieram", async () => {
+      const crm = crmFalso();
+
+      expect(await cliente(crm).bookAt(PEDIDO)).toEqual({
+        booked: true,
+        appointment: { id: COMPROMISSO, startsAt: "2026-11-19T17:00:00+00:00", awaitingConfirmation: false },
+      });
+      const marcacao = crm.chamadas().find((chamada) => chamada.tool === "crm_find_and_book_appointment");
+      expect(marcacao?.args).toEqual({ event_type_slug: "visita-de-orcamento", dia: "2026-11-19", horario: "14:00", contact_id: CONTATO });
+      expect(marcacao?.headers["idempotency-key"]).toBe(CHAVE);
+    });
+
+    it("horário ocupado: nada marcado, e os livres do mesmo dia voltam no fuso da agenda", async () => {
+      const crm = crmFalso({ tools: { crm_find_and_book_appointment: () => OCUPADO } });
+
+      expect(await cliente(crm).bookAt(PEDIDO)).toEqual({
+        booked: false,
+        timezone: "America/Sao_Paulo",
+        alternatives: [{ startsAt: "2026-11-19T19:00:00.000Z", endsAt: "2026-11-19T20:00:00.000Z" }],
+      });
+    });
+
+    it("agenda externa nunca lida: a marcação é dita como a equipe confirma", async () => {
+      const crm = crmFalso({ tools: { crm_find_and_book_appointment: () => ({ ...MARCADO, agenda_externa_nunca_lida: true }) } });
+
+      expect(await cliente(crm).bookAt(PEDIDO)).toMatchObject({ booked: true, appointment: { awaitingConfirmation: true } });
+    });
+
+    it.each<[string, Partial<CrmFalsoOptions>, AgendaErrorKind, AgendaRefusal?]>([
+      ["dia que já passou", { tools: { crm_find_and_book_appointment: () => ({ ...OCUPADO, motivo: "data_no_passado" }) } }, "refused", "in_the_past"],
+      ["agenda sem horário publicado", { tools: { crm_find_and_book_appointment: () => ({ marcado: false, horarios: [], motivo: "agenda_sem_responsavel", mensagem: "x" }) } }, "refused", "not_published"],
+      ["prazo estourado na escrita", { quebra: (tool, signal) => (tool === "crm_find_and_book_appointment" ? drippingPings(signal) : undefined) }, "uncertain"],
+      ["resposta fora da forma", { tools: { crm_find_and_book_appointment: () => ({ marcado: true }) } }, "uncertain"],
+    ])("%s: rejeita", async (_label, options, kind, refusal) => {
+      await rejeita(cliente(crmFalso(options), { timeoutSeconds: 0.2 }).bookAt(PEDIDO), kind, refusal);
     });
   });
 

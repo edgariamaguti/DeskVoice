@@ -35,6 +35,8 @@ export const MAX_REQUEST_APPROVAL_PER_CALL = 3;
 export const MAX_SUCCESSFUL_CALLS_PER_CALL: Readonly<Record<string, number>> = {
   create_task: MAX_CREATE_TASK_PER_CALL,
   agenda_marcar: MAX_AGENDA_MARCAR_PER_CALL,
+  // A outra porta da mesma marcação: o mesmo teto, contado à parte.
+  agenda_marcar_pedido: MAX_AGENDA_MARCAR_PER_CALL,
   agenda_remarcar: MAX_AGENDA_REMARCAR_PER_CALL,
   notify_human: MAX_NOTIFY_HUMAN_PER_CALL,
   call_webhook: MAX_CALL_WEBHOOK_PER_CALL,

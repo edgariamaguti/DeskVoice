@@ -12,14 +12,17 @@ import {
   type BookRequest,
   type FreeSlotsRequest,
   type RescheduleRequest,
+  type BookAtRequest,
+  type BookAtResult,
 } from "./agenda";
 
 /**
  * O cliente da agenda do DeskcommCRM, pelo MCP do CRM (decisão
  * [`0022`](../../../../docs/decisions/0022-conector-com-o-deskcomm-pelo-mcp.md)).
  *
- * Fala com cinco ferramentas do `/api/mcp` (`crm_list_event_types`, `crm_find_free_slots`,
- * `crm_search_contacts`, `crm_book_appointment`, `crm_reschedule_appointment`) e com uma rota REST,
+ * Fala com seis ferramentas do `/api/mcp` (`crm_list_event_types`, `crm_find_free_slots`,
+ * `crm_search_contacts`, `crm_book_appointment`, `crm_find_and_book_appointment`,
+ * `crm_reschedule_appointment`) e com uma rota REST,
  * `POST /api/v1/conversations/open-with-contact`, só para criar o contato de um número novo. Toda
  * resposta passa por Zod e é traduzida: o campo `mensagem` do CRM, escrito para o modelo de lá, não
  * sai daqui.
@@ -105,6 +108,17 @@ const rescheduledShape = z.looseObject({
   compromisso: z.union([appointmentShape, z.looseObject({ id: z.uuid(), inalterado: z.literal(true) })]),
 });
 
+/** `crm_find_and_book_appointment` com o horário ocupado: nada marcado, e os livres do mesmo dia. */
+const notFreeShape = z.looseObject({
+  marcado: z.literal(false),
+  motivo: z.literal("horario_indisponivel"),
+  horarios: z.array(z.looseObject({ inicio: z.iso.datetime({ offset: true }), fim: z.iso.datetime({ offset: true }) })),
+  fuso_da_regra: z.string().min(1),
+});
+
+/** A marcação de `crm_find_and_book_appointment` traz o aviso de agenda externa nunca lida. */
+const bookedAtShape = bookedShape.extend({ agenda_externa_nunca_lida: z.boolean().optional() });
+
 const openedShape = z.looseObject({ data: z.looseObject({ contact_id: z.uuid() }) });
 
 /** O código de recusa do CRM, traduzido. O que não está aqui vira `other`. */
@@ -117,6 +131,7 @@ const REFUSALS: Readonly<Record<string, AgendaRefusal>> = {
   agenda_fora_da_jornada: "slot_unavailable",
   horario_indisponivel: "slot_unavailable",
   not_found: "appointment_not_found",
+  data_no_passado: "in_the_past",
   agenda_autoridade_externa: "appointment_not_found",
 };
 
@@ -306,6 +321,42 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
           startsAt: parsed.data.compromisso.starts_at,
           awaitingConfirmation: parsed.data.aguarda_confirmacao || provisional,
         };
+      });
+    },
+
+    async bookAt(request: BookAtRequest): Promise<BookAtResult> {
+      const deadline = startOperation();
+      const service = await guard(false, () => serviceOf(deadline, request.serviceType));
+      const contactId = await guard(false, () => contactOf(deadline, request.callerE164));
+      // A consulta e a marcação são uma chamada só do lado do CRM: daqui em diante é escrita.
+      return guard(true, async () => {
+        const payload = await call(
+          deadline,
+          "crm_find_and_book_appointment",
+          { event_type_slug: service.slug, dia: request.day, horario: request.time, contact_id: contactId },
+          true,
+          { "Idempotency-Key": newKey() },
+        );
+        const booked = bookedAtShape.safeParse(payload);
+        if (booked.success) {
+          return {
+            booked: true,
+            appointment: {
+              id: booked.data.compromisso.id,
+              startsAt: booked.data.compromisso.starts_at,
+              awaitingConfirmation: booked.data.aguarda_confirmacao || booked.data.agenda_externa_nunca_lida === true,
+            },
+          };
+        }
+        const notFree = notFreeShape.safeParse(payload);
+        if (notFree.success) {
+          return {
+            booked: false,
+            timezone: notFree.data.fuso_da_regra,
+            alternatives: notFree.data.horarios.map((slot) => ({ startsAt: slot.inicio, endsAt: slot.fim })),
+          };
+        }
+        throw refusalOf("crm_find_and_book_appointment", payload, true);
       });
     },
 

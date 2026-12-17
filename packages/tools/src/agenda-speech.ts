@@ -57,6 +57,11 @@ export function agendaRefused(refusal: AgendaRefusal, outcome: string): string {
         `Esse agendamento não foi encontrado na agenda, ou é cuidado em outro sistema, e ${outcome}. Não tente de novo: ` +
         "anote o pedido para a equipe retornar (create_task)."
       );
+    case "in_the_past":
+      return (
+        `Esse dia já passou no fuso da agenda, e ${outcome}. Confira com a pessoa o dia que ela quer ` +
+        "e não ofereça data anterior a hoje."
+      );
     case "ambiguous_contact":
       return (
         `Há mais de um cadastro com o número de quem ligou, e ${outcome}. Diga à pessoa que a equipe confirma o horário ` +

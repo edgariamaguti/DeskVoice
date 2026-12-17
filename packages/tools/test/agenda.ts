@@ -1,4 +1,4 @@
-import type { AgendaAppointment, AgendaClient, AgendaFreeSlots, AgendaSlot, BookRequest, FreeSlotsRequest, RescheduleRequest } from "../src/connectors/agenda";
+import type { AgendaAppointment, AgendaClient, AgendaFreeSlots, AgendaSlot, BookAtRequest, BookAtResult, BookRequest, FreeSlotsRequest, RescheduleRequest } from "../src/connectors/agenda";
 import type { ToolContext } from "../src/types";
 
 /** O momento da ligação nos testes: um instante fixo, nunca o relógio da máquina. */
@@ -15,7 +15,7 @@ export const HORARIOS_LIVRES: AgendaSlot[] = [
  * provar a escrita — e a ausência dela — sem HTTP, sem rede e sem depender do CRM de verdade.
  */
 export interface CrmSimulado extends AgendaClient {
-  readonly pedidos: { horarios: FreeSlotsRequest[]; marcacoes: BookRequest[]; remarcacoes: RescheduleRequest[] };
+  readonly pedidos: { horarios: FreeSlotsRequest[]; marcacoes: BookRequest[]; remarcacoes: RescheduleRequest[]; pedidosDiretos: BookAtRequest[] };
   readonly compromissos: Map<string, AgendaAppointment>;
   /** Derruba o CRM simulado: a próxima chamada, e as seguintes, falham como servidor fora do ar. */
   foraDoAr(motivo?: string | Error): void;
@@ -24,7 +24,7 @@ export interface CrmSimulado extends AgendaClient {
 export function crmSimulado(options: { slots?: AgendaSlot[]; timezone?: string; hasMore?: boolean; provisional?: boolean; awaitingConfirmation?: boolean } = {}): CrmSimulado {
   const slots = options.slots ?? HORARIOS_LIVRES;
   const timezone = options.timezone ?? "America/Sao_Paulo";
-  const pedidos = { horarios: [] as FreeSlotsRequest[], marcacoes: [] as BookRequest[], remarcacoes: [] as RescheduleRequest[] };
+  const pedidos = { horarios: [] as FreeSlotsRequest[], marcacoes: [] as BookRequest[], remarcacoes: [] as RescheduleRequest[], pedidosDiretos: [] as BookAtRequest[] };
   const compromissos = new Map<string, AgendaAppointment>();
   const awaitingConfirmation = options.awaitingConfirmation ?? false;
   let falha: Error | null = null;
@@ -61,6 +61,19 @@ export function crmSimulado(options: { slots?: AgendaSlot[]; timezone?: string; 
       const remarcado = { id: atual.id, startsAt: pedido.startsAt, awaitingConfirmation };
       compromissos.set(remarcado.id, remarcado);
       return remarcado;
+    },
+    /** O dia e a hora pedidos, lidos no fuso de Brasília: livre se algum horário de `slots` começa ali. */
+    async bookAt(pedido: BookAtRequest): Promise<BookAtResult> {
+      pedidos.pedidosDiretos.push(pedido);
+      conferir();
+      const [hora = "", minuto = ""] = pedido.time.split(":");
+      const startsAt = `${pedido.day}T${hora.padStart(2, "0")}:${minuto}:00-03:00`;
+      const livre = slots.find((slot) => new Date(slot.startsAt).getTime() === new Date(startsAt).getTime());
+      if (!livre) return { booked: false, timezone, alternatives: slots.filter((slot) => slot.startsAt.startsWith(pedido.day)) };
+      proximo += 1;
+      const compromisso = { id: `agendamento-${proximo}`, startsAt: livre.startsAt, awaitingConfirmation };
+      compromissos.set(compromisso.id, compromisso);
+      return { booked: true, appointment: compromisso };
     },
   };
 }
