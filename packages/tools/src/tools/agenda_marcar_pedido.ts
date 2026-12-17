@@ -10,6 +10,7 @@ const SPOKEN_ALTERNATIVES = 3;
 export function createAgendaMarcarPedido(deps: ToolDeps = {}) {
   return defineTool({
     name: "agenda_marcar_pedido",
+    effect: "outside",
     available: deps.agenda !== undefined,
     needsAgenda: true,
     description:

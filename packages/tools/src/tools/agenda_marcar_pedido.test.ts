@@ -61,6 +61,10 @@ describe("agenda_marcar_pedido", () => {
     expect(result.message).toContain("a equipe ainda confirma");
   });
 
+  it("escreve fora: numa sessão sem efeitos reais o runTool a segura (#774)", () => {
+    expect(createAgendaMarcarPedido().effect).toBe("outside");
+  });
+
   it("dia e hora fora do formato: o modelo é recusado antes de qualquer coisa", () => {
     const schema = createAgendaMarcarPedido().inputSchema;
     expect(schema.safeParse({ ...PEDIDO, day: "18/11/2026" }).success).toBe(false);
