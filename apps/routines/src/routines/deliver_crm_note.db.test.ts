@@ -74,6 +74,22 @@ describe("deliver_crm_note: o resumo da ligação como nota no CRM (#330, fatia 
     expect(await eventos(callId, "crm_note_sent")).toEqual([{ status: 201, attempt: 1 }]);
   });
 
+  it("com o nome do número discado (#801), a nota diz de onde veio a ligação, entre o cabeçalho e o resumo", async () => {
+    const { org, callId } = await ligacao("nota com origem");
+    await conectaCrm(org);
+    await ligaNota(org);
+    await withSystem(app, (q) => q.exec("update calls set source_label = 'Google profile' where id = $1", [callId]));
+
+    await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
+    const fila = await notas(org);
+    const net = crmQueResponde();
+    await deliverCrmNote.run({ ...comTentativa(org, callId, 1), id: fila[0]?.id as string }, depsFor(app, { fetch: net.fetch, lookup: fakeLookup() }));
+
+    const corpo = (net.requests[1]?.body as { body: string }).body;
+    const resumo = (await withSystem(app, (q) => q.one<{ summary: string }>("select summary from calls where id = $1", [callId])))?.summary;
+    expect(corpo).toBe(`DeskVoice call · inbound · ${t0.toISOString().slice(0, 16).replace("T", " ")} UTC · 2 min\nCalled: Google profile\n\n${resumo}`);
+  });
+
   it("desligado de fábrica: com o conector do CRM e sem a opção, nada entra na fila", async () => {
     const { org, callId } = await ligacao("nota desligada");
     await conectaCrm(org);
@@ -175,5 +191,14 @@ describe("noteBody", () => {
     expect(noteBody({ ...base, language: "pt-BR" })).toBe(`Ligação pelo DeskVoice · feita · ${quando} · 1 min\n\nRetorno do pedido de orçamento.`);
     expect(noteBody({ ...base, language: "es" })).toBe(`Llamada por DeskVoice · realizada · ${quando} · 1 min\n\nRetorno do pedido de orçamento.`);
     expect(noteBody({ ...base, ended_at: null, language: null })).toBe(`Ligação pelo DeskVoice · feita · ${quando}\n\nRetorno do pedido de orçamento.`);
+  });
+  it("com o nome do número (#801), uma linha de origem no idioma do agente; sem nome, nada muda", () => {
+    const quando = `${t0.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+    const recebida = { ...base, direction: "inbound" as const };
+    expect(noteBody({ ...recebida, language: "pt-BR", source_label: "Perfil do Google" })).toBe(
+      `Ligação pelo DeskVoice · recebida · ${quando} · 1 min\nLigou para: Perfil do Google\n\nRetorno do pedido de orçamento.`,
+    );
+    expect(noteBody({ ...recebida, language: "es", source_label: "Sitio web" })).toBe(`Llamada por DeskVoice · recibida · ${quando} · 1 min\nLlamó a: Sitio web\n\nRetorno do pedido de orçamento.`);
+    expect(noteBody({ ...recebida, language: "pt-BR", source_label: null })).toBe(`Ligação pelo DeskVoice · recebida · ${quando} · 1 min\n\nRetorno do pedido de orçamento.`);
   });
 });

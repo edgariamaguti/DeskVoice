@@ -88,6 +88,8 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
     // estimativa vem marcada.
     [t.facts.cost, <Amount key="cost" cents={data.costCents} unmeasuredCount={data.unmeasuredCount} estimatedCount={data.estimatedCount} />, true],
     [t.facts.started, formatDateTime(data.startedAt, locale), true],
+    // De onde veio (issue 801): só aparece quando o número discado tinha nome na hora da ligação.
+    ...(data.sourceLabel ? [[t.facts.source, data.sourceLabel, false] satisfies [string, ReactNode, boolean]] : []),
   ];
 
   return (

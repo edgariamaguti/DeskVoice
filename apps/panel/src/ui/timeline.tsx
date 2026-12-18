@@ -228,7 +228,9 @@ export function Timeline({
       case "call_started": {
         const outbound = p.direction === "outbound";
         const said = outbound ? e.call_started_outbound : p.channel === "whatsapp" ? e.call_started_whatsapp : p.channel === "web" ? e.call_started_web : p.channel === "simulated" ? e.call_started_simulated : e.call_started;
-        return { ...base, tone: "neutral", icon: outbound ? PhoneOutgoing : PhoneIncoming, body: <Quiet>{said}</Quiet> };
+        // De onde veio (issue 801): o nome do número discado, quando o número tinha um.
+        const source = text(p.source);
+        return { ...base, tone: "neutral", icon: outbound ? PhoneOutgoing : PhoneIncoming, body: <Quiet>{source ? `${said} · ${fill(e.call_started_source, { source })}` : said}</Quiet> };
       }
       case "call_answered": {
         // Com o pipeline, a nota da abertura (fatia 3c-1): quanto cada etapa levou, e se a chave da voz foi conferida à parte.

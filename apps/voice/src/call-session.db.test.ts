@@ -1902,3 +1902,21 @@ describe("o eco do vocabulário na transcrição de quem ligou (DESA-588), com o
     expect(read.some((row) => row.text?.includes("Clínica Aurélia"))).toBe(false);
   });
 });
+
+describe("de onde veio a ligação na linha do tempo (#801)", { timeout: 120_000 }, () => {
+  const started = async (label: string, source: string | null) => {
+    const manual = manualEngine({ keyless: true });
+    const made = await scene(label, { engine: "manual" }, manual);
+    if (source !== null) await withSystem(app, (q) => q.exec("update calls set source_label = $2 where id = $1", [made.callId, source]));
+    const session = made.start();
+    await waitFor(async () => (await kindsOf(app, made.callId)).includes("call_answered"), "the call to be answered");
+    made.transport.callerHangup();
+    await session.done;
+    return (await eventsOf(app, made.callId)).find((event) => event.kind === "call_started")?.payload;
+  };
+
+  it("a ligação com o nome do número leva a origem no começo; sem nome, o começo é o de antes", async () => {
+    expect(await started("source-started-named", "Perfil do Google")).toMatchObject({ direction: "inbound", source: "Perfil do Google" });
+    expect(await started("source-started-unnamed", null)).not.toHaveProperty("source");
+  });
+});

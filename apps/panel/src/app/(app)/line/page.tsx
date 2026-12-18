@@ -131,6 +131,7 @@ function NumberRow({
   const action = useAction();
   const [mode, setMode] = useState<"view" | "edit" | "remove">("view");
   const [number, setNumber] = useState("");
+  const [source, setSource] = useState("");
   const pretty = formatPhone(entry.e164);
   const run = (task: () => Promise<unknown>): void =>
     void action.run(task).then((ok) => {
@@ -141,7 +142,10 @@ function NumberRow({
   return (
     <li className="grid gap-3 border-b border-line py-3 first:pt-0 last:border-b-0">
       <div className="grid items-center gap-x-4 gap-y-1.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]">
-        <span className="data text-[1.07rem]">{pretty}</span>
+        <span className="grid min-w-0 gap-0.5">
+          <span className="data text-[1.07rem]">{pretty}</span>
+          {entry.sourceLabel ? <span className="truncate text-[0.87rem] text-muted">{entry.sourceLabel}</span> : null}
+        </span>
         <span className="text-muted">{trunkName}</span>
         <NumberAnswer
           entry={entry}
@@ -161,6 +165,7 @@ function NumberRow({
               className={`${ICON_BUTTON} hover:text-ink`}
               onClick={() => {
                 setNumber(pretty);
+                setSource(entry.sourceLabel ?? "");
                 setMode(mode === "edit" ? "view" : "edit");
               }}
             >
@@ -177,11 +182,14 @@ function NumberRow({
           className="flex flex-wrap items-end gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            run(() => api(`/phone-numbers/${entry.id}`, { method: "PATCH", body: { number } }));
+            run(() => api(`/phone-numbers/${entry.id}`, { method: "PATCH", body: { number, sourceLabel: source } }));
           }}
         >
           <Field label={t.number} hint={t.numberHint}>
             <TextInput mono type="tel" value={number} onChange={(event) => setNumber(event.target.value)} required autoFocus />
+          </Field>
+          <Field label={t.source} hint={t.sourceHint}>
+            <TextInput value={source} maxLength={60} onChange={(event) => setSource(event.target.value)} />
           </Field>
           <Button type="submit" busy={action.busy} className="mb-[1.6rem]">
             {t.saveNumber}

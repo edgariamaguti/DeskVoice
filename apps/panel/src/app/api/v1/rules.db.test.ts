@@ -4,6 +4,8 @@ import { NOW, SECRET_KEY, call, createCall, createOrganization, createUser, inse
 import { DELETE as deleteAgent, PATCH as patchAgent } from "./agents/[id]/route";
 import { POST as createAgent } from "./agents/route";
 import { POST as decide } from "./approvals/[id]/decide/route";
+import { GET as getCall } from "./calls/[id]/route";
+import { GET as listCalls } from "./calls/route";
 import { POST as simulate } from "./calls/simulate/route";
 import { POST as webCall } from "./calls/web/route";
 import { DELETE as removeDoNotCall, GET as listDoNotCall, POST as addDoNotCall } from "./do-not-call/route";
@@ -680,6 +682,39 @@ describe("phone numbers", () => {
     expect([repeated.status, repeated.code]).toEqual([400, "number_already_registered"]);
     const noTrunk = await call(createNumber, { method: "POST", cookie: owner, body: { number: "(31) 3222-1101" } });
     expect(noTrunk.code).toBe("validation_error");
+  });
+
+  it("de onde vem a ligação (issue 801): o número tem nome opcional, sem espaço nas pontas, até 60 caracteres, e em branco apaga", async () => {
+    const trunk = ((await call(createTrunk, { method: "POST", cookie: owner, body: { name: "Origem", host: "203.0.113.64", authMode: "ip" } })).data as { id: string }).id;
+    const created = await call(createNumber, { method: "POST", cookie: owner, body: { trunkId: trunk, number: "(31) 3778-0001", sourceLabel: "  Perfil do Google " } });
+    const id = (created.data as { id: string }).id;
+    expect(created.data).toMatchObject({ sourceLabel: "Perfil do Google" });
+    expect((await call(createNumber, { method: "POST", cookie: owner, body: { trunkId: trunk, number: "(31) 3778-0002" } })).data).toMatchObject({ sourceLabel: null });
+
+    // Mexer em outra coisa do número não tira o nome.
+    const agent = await newAgent("Origem");
+    expect((await call(patchNumber, { method: "PATCH", cookie: owner, params: { id }, body: { agentId: agent } })).data).toMatchObject({ sourceLabel: "Perfil do Google" });
+    expect((await call(patchNumber, { method: "PATCH", cookie: owner, params: { id }, body: { sourceLabel: "Site" } })).data).toMatchObject({ sourceLabel: "Site" });
+    const tooLong = await call(patchNumber, { method: "PATCH", cookie: owner, params: { id }, body: { sourceLabel: "x".repeat(61) } });
+    expect(tooLong.code).toBe("validation_error");
+    const listed = (await call(listNumbers, { cookie: owner })).data as Array<{ id: string; sourceLabel: string | null }>;
+    expect(listed.find((entry) => entry.id === id)?.sourceLabel).toBe("Site");
+
+    expect((await call(patchNumber, { method: "PATCH", cookie: owner, params: { id }, body: { sourceLabel: "   " } })).data).toMatchObject({ sourceLabel: null });
+    expect(await stored("select source_label from phone_numbers where id = $1", [id])).toEqual({ source_label: null });
+
+    const refused = await call(patchNumber, { method: "PATCH", cookie: operator.cookie, params: { id }, body: { sourceLabel: "Anúncio" } });
+    expect(refused.status).toBe(403);
+  });
+
+  it("a lista e o detalhe da ligação trazem a origem gravada nela", async () => {
+    const named = await createCall(panel.app, org, NOW);
+    await withSystem(panel.app, (q) => q.exec("update calls set source_label = 'Anúncio' where id = $1", [named]));
+    const unnamed = await createCall(panel.app, org, NOW);
+    const listed = (await call(listCalls, { cookie: owner })).data as Array<{ id: string; sourceLabel: string | null }>;
+    expect(listed.find((row) => row.id === named)?.sourceLabel).toBe("Anúncio");
+    expect(listed.find((row) => row.id === unnamed)?.sourceLabel).toBeNull();
+    expect((await call(getCall, { cookie: owner, params: { id: named } })).data).toMatchObject({ sourceLabel: "Anúncio" });
   });
 });
 

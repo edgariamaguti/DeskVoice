@@ -32,10 +32,10 @@ export async function enqueueCrmNote(q: OrgQuery, callId: string, at: Date): Pro
 }
 
 /** As palavras da primeira linha da nota, no idioma do agente que atendeu. */
-const HEADER: Record<SpokenLanguage, { inbound: string; outbound: string; minutes: (n: number) => string; title: string }> = {
-  "pt-BR": { title: "Ligação pelo DeskVoice", inbound: "recebida", outbound: "feita", minutes: (n) => `${n} min` },
-  en: { title: "DeskVoice call", inbound: "inbound", outbound: "outbound", minutes: (n) => `${n} min` },
-  es: { title: "Llamada por DeskVoice", inbound: "recibida", outbound: "realizada", minutes: (n) => `${n} min` },
+const HEADER: Record<SpokenLanguage, { inbound: string; outbound: string; minutes: (n: number) => string; title: string; source: string }> = {
+  "pt-BR": { title: "Ligação pelo DeskVoice", inbound: "recebida", outbound: "feita", minutes: (n) => `${n} min`, source: "Ligou para" },
+  en: { title: "DeskVoice call", inbound: "inbound", outbound: "outbound", minutes: (n) => `${n} min`, source: "Called" },
+  es: { title: "Llamada por DeskVoice", inbound: "recibida", outbound: "realizada", minutes: (n) => `${n} min`, source: "Llamó a" },
 };
 
 interface NoteRow {
@@ -47,15 +47,22 @@ interface NoteRow {
   summary: string | null;
   language: string | null;
   erased: boolean;
+  /** O nome do número discado (#801), só na ligação recebida por um número com nome. */
+  source_label: string | null;
 }
 
-/** A nota como o CRM vai mostrar: uma linha de cabeçalho e o resumo. Hora em UTC, com o fuso escrito. */
-export function noteBody(row: Pick<NoteRow, "direction" | "started_at" | "ended_at" | "summary" | "language">): string {
+/**
+ * A nota como o CRM vai mostrar: uma linha de cabeçalho e o resumo. Hora em UTC, com o fuso escrito.
+ * Com o nome do número discado (#801), uma linha a mais, "Ligou para: Perfil do Google", entre o
+ * cabeçalho e o resumo; sem nome, a nota é a de antes.
+ */
+export function noteBody(row: Pick<NoteRow, "direction" | "started_at" | "ended_at" | "summary" | "language"> & { source_label?: string | null }): string {
   const words = HEADER[spokenLanguageOf(row.language)];
   const minutes = row.ended_at ? Math.max(1, Math.round((row.ended_at.getTime() - row.started_at.getTime()) / 60000)) : null;
   const when = `${row.started_at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
   const header = [words.title, row.direction === "inbound" ? words.inbound : words.outbound, when, ...(minutes === null ? [] : [words.minutes(minutes)])].join(" · ");
-  return `${header}\n\n${row.summary ?? ""}`.slice(0, DESKCOMM_NOTE_MAX);
+  const source = row.source_label ? `\n${words.source}: ${row.source_label}` : "";
+  return `${header}${source}\n\n${row.summary ?? ""}`.slice(0, DESKCOMM_NOTE_MAX);
 }
 
 /**
@@ -90,7 +97,7 @@ const routine: Routine = {
       const enabled = await q.one<{ value: unknown }>("select value from settings where key = $1", [CRM_CALL_NOTE_SETTING]);
       if (enabled?.value !== true) return { refused: "off" };
       const row = await q.one<NoteRow>(
-        `select c.direction, c.from_e164, c.to_e164, c.started_at, c.ended_at, c.summary, a.language, c.erased_at is not null as erased
+        `select c.direction, c.from_e164, c.to_e164, c.started_at, c.ended_at, c.summary, a.language, c.erased_at is not null as erased, c.source_label
            from calls c left join agents a on a.id = c.agent_id where c.id = $1`,
         [callId],
       );

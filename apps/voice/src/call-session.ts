@@ -2099,8 +2099,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   async function run(): Promise<void> {
     const first = (await q.one<AgentRow>(`select ${AGENT_COLUMNS} from agents where id = $1`, [agentId])) ?? undefined;
     agent = first;
-    const call = await q.one<{ direction: "inbound" | "outbound"; channel: string; from_e164: string | null; to_e164: string | null; call_back_of: string | null }>(
-      "select direction, channel, from_e164, to_e164, call_back_of from calls where id = $1",
+    const call = await q.one<{ direction: "inbound" | "outbound"; channel: string; from_e164: string | null; to_e164: string | null; call_back_of: string | null; source_label: string | null }>(
+      "select direction, channel, from_e164, to_e164, call_back_of, source_label from calls where id = $1",
       [callId],
     );
     if (!first || !call) throw new Error(`Agent ${agentId} or call ${callId} not found in organization ${organizationId}`);
@@ -2115,7 +2115,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       }
     }
 
-    await event("call_started", { direction: call.direction, from: call.from_e164, to: call.to_e164, agentId, ...input.started });
+    // `source`: o nome do número discado (#801), só quando há um; a linha do tempo diz de onde veio.
+    await event("call_started", { direction: call.direction, from: call.from_e164, to: call.to_e164, agentId, ...(call.source_label !== null && { source: call.source_label }), ...input.started });
     transport.onHangup(() => void finish({ status: "completed", endReason: "caller_hangup", callerGone: true, openTurn: openTurnNow(), callerSpokeAfterAsk }));
 
     const engineId = overrides?.engineId ?? first.engine;

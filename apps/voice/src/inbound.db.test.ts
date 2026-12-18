@@ -478,3 +478,47 @@ describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () =
     expect((await eventsOf(app, calls[0]?.id ?? "")).map((event) => event.kind)).toEqual(["call_refused"]);
   });
 });
+
+describe("de onde vem a ligação: o nome do número fica na chamada (#801)", { timeout: 120_000 }, () => {
+  const sourceOf = (organizationId: string) =>
+    withSystem(app, (q) => q.many<{ source_label: string | null }>("select source_label from calls where organization_id = $1 and channel = 'phone' order by started_at", [organizationId]));
+  const nameNumber = (organizationId: string, label: string | null) =>
+    withSystem(app, (q) => q.exec("update phone_numbers set source_label = $2 where organization_id = $1", [organizationId, label]));
+
+  it("o número com nome: a chamada leva o nome, e renomear depois não muda a chamada já recebida", async () => {
+    const { organizationId, trunkId } = await line("source-named");
+    await nameNumber(organizationId, "Perfil do Google");
+    await receive(channel(trunkId, "553133334444"));
+    await nameNumber(organizationId, "Site");
+    await receive(channel(trunkId, "553133334444", "canal-2"));
+    // As duas chegam no mesmo instante do relógio de teste: a ordem não importa, e sim que a primeira segue com o nome antigo.
+    expect((await sourceOf(organizationId)).map((row) => row.source_label).sort()).toEqual(["Perfil do Google", "Site"]);
+  });
+
+  it("o número sem nome: a chamada fica sem origem, como antes", async () => {
+    const { organizationId, trunkId } = await line("source-unnamed");
+    await receive(channel(trunkId, "553133334444"));
+    expect(await sourceOf(organizationId)).toEqual([{ source_label: null }]);
+  });
+
+  it("a recusa também guarda a origem: sem agente e no teto de gasto", async () => {
+    const noAgent = await line("source-refused", { agent: "none" });
+    await nameNumber(noAgent.organizationId, "Anúncio");
+    await receive(channel(noAgent.trunkId, "553133334444"));
+    expect(await sourceOf(noAgent.organizationId)).toEqual([{ source_label: "Anúncio" }]);
+
+    const capped = await line("source-cap");
+    await nameNumber(capped.organizationId, "Anúncio");
+    await withSystem(app, (q) => q.exec("insert into organization_limits (organization_id, monthly_spend_cap_cents) values ($1, 0)", [capped.organizationId]));
+    await receive(channel(capped.trunkId, "553133334444"));
+    const rows = await withSystem(app, (q) => q.many<{ end_reason: string | null; source_label: string | null }>("select end_reason, source_label from calls where organization_id = $1", [capped.organizationId]));
+    expect(rows).toEqual([{ end_reason: "spend_cap_reached", source_label: "Anúncio" }]);
+  });
+
+  it("o banco recusa nome vazio ou maior que 60 caracteres", async () => {
+    const { organizationId } = await line("source-check");
+    await expect(nameNumber(organizationId, "")).rejects.toThrow();
+    await expect(nameNumber(organizationId, "x".repeat(61))).rejects.toThrow();
+    await nameNumber(organizationId, "x".repeat(60));
+  });
+});

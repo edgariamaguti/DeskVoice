@@ -191,11 +191,17 @@ export async function handleInbound(deps: InboundDeps, channel: AriChannel): Pro
 
   const outcome = await withOrg(db, route.organizationId, async (q) => {
     const number = route.phoneNumberId
-      ? await q.one<{ e164: string; mode: "ai" | "ivr"; ivr_menu_id: string | null }>("select e164, mode, ivr_menu_id from phone_numbers where id = $1", [route.phoneNumberId])
+      ? await q.one<{ e164: string; mode: "ai" | "ivr"; ivr_menu_id: string | null; source_label: string | null }>(
+          "select e164, mode, ivr_menu_id, source_label from phone_numbers where id = $1",
+          [route.phoneNumberId],
+        )
       : null;
-    if (await organizationSuspended(q)) return refuseUnavailable(q, clock, route, from, number?.e164 ?? dialed, exten, "organization_suspended");
+    // De onde vem a ligação (#801): o nome que o número tem agora fica na ligação, para renomear depois
+    // não reescrever o histórico. Sem nome, nulo, como antes.
+    const source = number?.source_label ?? null;
+    if (await organizationSuspended(q)) return refuseUnavailable(q, clock, route, { from, to: number?.e164 ?? dialed, source }, exten, "organization_suspended");
     const cap = await spendCapReached(q, clock.now());
-    if (cap.reached) return refuseUnavailable(q, clock, route, from, number?.e164 ?? dialed, exten, SPEND_CAP_REACHED, cap.capCents);
+    if (cap.reached) return refuseUnavailable(q, clock, route, { from, to: number?.e164 ?? dialed, source }, exten, SPEND_CAP_REACHED, cap.capCents);
     // O menu por teclas atende no lugar do agente: lido aqui, dentro da organização, de uma vez.
     const menu = number?.mode === "ivr" && number.ivr_menu_id ? await loadIvrMenu(q, number.ivr_menu_id) : null;
     const ivr: IvrJob | null = menu ? { menu } : null;
@@ -231,9 +237,9 @@ export async function handleInbound(deps: InboundDeps, channel: AriChannel): Pro
     }
     const answered = refusal === null || voicemail !== null;
     const call = await q.one<{ id: string }>(
-      `insert into calls (organization_id, agent_id, direction, channel, from_e164, to_e164, status, end_reason, started_at, ended_at, voicemail)
-       values ($1, $2, 'inbound', 'phone', $3, $4, $5, $6, $7, $8, $9) returning id`,
-      [route.organizationId, ivr ? null : route.agentId, from, to, answered ? "ringing" : "refused", answered ? null : refusal, clock.now(), answered ? null : clock.now(), voicemail !== null],
+      `insert into calls (organization_id, agent_id, direction, channel, from_e164, to_e164, status, end_reason, started_at, ended_at, voicemail, source_label)
+       values ($1, $2, 'inbound', 'phone', $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+      [route.organizationId, ivr ? null : route.agentId, from, to, answered ? "ringing" : "refused", answered ? null : refusal, clock.now(), answered ? null : clock.now(), voicemail !== null, source],
     );
     if (!call) throw new Error("Inbound call was not created");
     if (refusal && !voicemail) {
@@ -302,17 +308,16 @@ async function refuseUnavailable(
   q: OrgQuery,
   clock: Clock,
   route: { organizationId: string; agentId: string | null },
-  from: string | null,
-  to: string | null,
+  { from, to, source }: { from: string | null; to: string | null; source: string | null },
   exten: string,
   reason: UnavailableReason,
   capCents?: number,
 ): Promise<{ callId: string; refusal: null; voicemail: null; ivr: null; unavailable: UnavailableJob; unavailableReason: UnavailableReason }> {
   const agent = route.agentId ? await q.one<{ language: string | null }>("select language from agents where id = $1", [route.agentId]) : null;
   const call = await q.one<{ id: string }>(
-    `insert into calls (organization_id, agent_id, direction, channel, from_e164, to_e164, status, end_reason, started_at, ended_at)
-     values ($1, $2, 'inbound', 'phone', $3, $4, 'refused', $6, $5, $5) returning id`,
-    [route.organizationId, route.agentId, from, to, clock.now(), reason],
+    `insert into calls (organization_id, agent_id, direction, channel, from_e164, to_e164, status, end_reason, started_at, ended_at, source_label)
+     values ($1, $2, 'inbound', 'phone', $3, $4, 'refused', $6, $5, $5, $7) returning id`,
+    [route.organizationId, route.agentId, from, to, clock.now(), reason, source],
   );
   if (!call) throw new Error("Inbound call was not created");
   await recordEvent(q, call.id, "call_refused", { reason, from, to, dialed: exten, ...(capCents !== undefined && { capCents }) }, clock.now());

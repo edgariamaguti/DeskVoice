@@ -1,7 +1,7 @@
 import { personExitOf, type OrgQuery } from "@deskvoice/core";
 import { z } from "zod";
 import { ApiError, handle, notFound } from "../../../../../server/context";
-import { phone } from "../../../../../server/shapes";
+import { phone, sourceLabel } from "../../../../../server/shapes";
 import { refusingDuplicates } from "../store";
 
 const body = z.object({
@@ -10,6 +10,8 @@ const body = z.object({
   // `ai`: atende o agente do número, como sempre. `ivr`: atende o menu por teclas `ivrMenuId`.
   mode: z.enum(["ai", "ivr"]).optional(),
   ivrMenuId: z.uuid().nullable().optional(),
+  // De onde vem a ligação deste número (issue 801). Em branco apaga o nome; a ligação já recebida fica com o dela.
+  sourceLabel: sourceLabel.optional(),
 });
 
 /**
@@ -29,8 +31,8 @@ async function requireReadyMenu(q: OrgQuery, menuId: string | null): Promise<voi
 // Troca quem atende (o agente, ou o menu por teclas) e corrige o número digitado errado. Campo
 // ausente fica como está. Voltar para `ai` solta o menu: ele deixa de estar em uso por este número.
 export const PATCH = handle({ body, configure: true }, async ({ q, params, body }) => {
-  const current = await q.one<{ e164: string; agentId: string | null; mode: "ai" | "ivr"; ivrMenuId: string | null }>(
-    `select e164, agent_id as "agentId", mode, ivr_menu_id as "ivrMenuId" from phone_numbers where id = $1`,
+  const current = await q.one<{ e164: string; agentId: string | null; mode: "ai" | "ivr"; ivrMenuId: string | null; sourceLabel: string | null }>(
+    `select e164, agent_id as "agentId", mode, ivr_menu_id as "ivrMenuId", source_label as "sourceLabel" from phone_numbers where id = $1`,
     [params.id],
   );
   if (!current) throw notFound();
@@ -39,9 +41,16 @@ export const PATCH = handle({ body, configure: true }, async ({ q, params, body 
   if (mode === "ivr" && (mode !== current.mode || ivrMenuId !== current.ivrMenuId)) await requireReadyMenu(q, ivrMenuId);
   return refusingDuplicates(() =>
     q.one(
-      `update phone_numbers set e164 = $2, agent_id = $3, mode = $4, ivr_menu_id = $5 where id = $1
-       returning id, e164, trunk_id as "trunkId", agent_id as "agentId", mode, ivr_menu_id as "ivrMenuId"`,
-      [params.id, body.number ?? current.e164, body.agentId === undefined ? current.agentId : body.agentId, mode, ivrMenuId],
+      `update phone_numbers set e164 = $2, agent_id = $3, mode = $4, ivr_menu_id = $5, source_label = $6 where id = $1
+       returning id, e164, trunk_id as "trunkId", agent_id as "agentId", mode, ivr_menu_id as "ivrMenuId", source_label as "sourceLabel"`,
+      [
+        params.id,
+        body.number ?? current.e164,
+        body.agentId === undefined ? current.agentId : body.agentId,
+        mode,
+        ivrMenuId,
+        body.sourceLabel === undefined ? current.sourceLabel : body.sourceLabel,
+      ],
     ),
   );
 });

@@ -62,6 +62,8 @@ const line: LineDictionary = {
   needLine: "Save a line before registering numbers.",
   number: "Number",
   numberHint: "In any format, such as (31) 3222-1100.",
+  source: "Source",
+  sourceHint: "Optional. Where this number is published, such as Google profile, Website or Ad. The name goes to the calls and to the CRM note.",
   onLine: "Line",
   answeredBy: "Answered by",
   nobody: "Nobody: the call is refused with a notice",

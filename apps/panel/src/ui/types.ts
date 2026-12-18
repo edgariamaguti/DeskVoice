@@ -111,6 +111,8 @@ export interface Call {
   analysisScore: number | null;
   /** Atendida pela caixa postal (decisão 0018): não há pessoa do time na linha. */
   voicemail: boolean;
+  /** O nome do número discado na hora em que a ligação chegou (issue 801): "Perfil do Google". `null` sem nome. */
+  sourceLabel: string | null;
   costCeilingCents?: number | null;
 }
 
@@ -252,6 +254,8 @@ export interface PhoneNumber {
   /** `ai`: atende o agente. `ivr`: atende o menu por teclas `ivrMenuId`. */
   mode?: "ai" | "ivr";
   ivrMenuId?: string | null;
+  /** De onde vem a ligação deste número (issue 801), como o operador escreveu. */
+  sourceLabel?: string | null;
 }
 
 export interface IvrOption {
