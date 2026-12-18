@@ -11,6 +11,8 @@ import {
   loadCallerMemory,
   recordEvent,
   recordEventWithId,
+  playgroundContextBlock,
+  playgroundForCall,
   recordingPath,
   rememberedBlock,
   spokenLanguageOf,
@@ -27,12 +29,15 @@ import {
 import {
   autoCommitOrgQuery,
   handoffTargetsOf,
+  loadOrgAgenda,
   MAX_AGENT_HANDOFFS_PER_CALL,
   runTool,
   toolCalledArgs,
   TRANSFER_TO_AGENT,
+  type AgendaClient,
   type HandoffOutcome,
   type HandoffTarget,
+  type McpNet,
   type RecordingStop,
   type Tool,
   type ToolContext,
@@ -145,6 +150,8 @@ export interface CallSessionDeps {
   synthesizers?: Map<string, SpeechSynthesizer>;
   /** O motor pipeline (os testes injetam o `fetch` do cérebro e o cache das falas fixas). Padrão: o da pasta, em `engines`. */
   pipelineEngine?: PipelineEngine;
+  /** A rede do cliente da agenda do CRM (os testes injetam o `fetch`). Padrão: a de verdade. */
+  agendaNet?: McpNet;
   /**
    * A transcrição e a voz simuladas (`simulated`) só abrem por configuração de teste, como no painel
    * (`ServerDeps.simulatedPieces`, fatia 5b-2): sem isto, a coluna `agents.pipeline` escrita à mão com
@@ -493,6 +500,21 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   let pendingTransfer: Ending | undefined;
   /** A ligação já voltou de uma transferência não atendida: não transfere de novo, por nenhum caminho. */
   let returned: { status: string; transferTo: string } | undefined;
+  /**
+   * A agenda da organização desta ligação (fatia 1b da #330), resolvida pelo `q` dela uma vez, na
+   * primeira escolha de ferramentas. O mesmo cliente atende a consulta e a marcação da ligação, que se
+   * lembram de quando o horário veio provisório. A leitura que falha não derruba a ligação: ela segue
+   * sem agenda, como a organização que não a ligou, e o erro vai ao log.
+   */
+  let agenda: AgendaClient | undefined;
+  let agendaLoaded: Promise<void> | undefined;
+  const loadAgenda = (): Promise<void> =>
+    (agendaLoaded ??= loadOrgAgenda(q, deps.secretKey, { clock, ...(deps.agendaNet !== undefined && { net: deps.agendaNet }) }).then(
+      (client) => {
+        agenda = client ?? undefined;
+      },
+      (error: unknown) => log("error", "could not read the CRM agenda; the call goes on without it", { error: messageOf(error) }),
+    ));
   /** Solta as ferramentas em espera ao começar a transferência. Um novo a cada trecho de volta. */
   let toolsRelease = new AbortController();
   /**
@@ -500,6 +522,15 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
    * destino de uma passagem recebe os mesmos itens. `null` com a chave desligada ou sem item.
    */
   let memory: CallerMemory | null = null;
+  // Playground de Ligação (spec de 16/12/2026): a sessão de teste pelo navegador traz o perfil do
+  // lead como bloco de contexto nas instruções (só o perfil; o roteiro é da tela) e, sem o
+  // "efeitos reais" ligado, segura as ferramentas que escrevem fora. Nulo e `false` fora do
+  // playground: a chamada comum não muda em nada.
+  let playgroundBlock: string | null = null;
+  let withholdEffects = false;
+  // O roteiro do motor simulado (`simulated:` seguido de JSON) passa intacto, como em
+  // `composeInstructions`: qualquer texto colado nele quebraria o `JSON.parse` do motor.
+  const withPlayground = (instructions: string): string => (playgroundBlock === null || instructions.startsWith(SIMULATED_PREFIX) ? instructions : `${instructions}\n\n${playgroundBlock}`);
   /**
    * O filtro da fala de quem ligou (R12, fatia 6), lido uma vez no começo, como a memória. Ausente
    * (o de fábrica), nenhum pedido sai e nada muda na linha do tempo.
@@ -1106,6 +1137,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     callId,
     agentId: legAgentId,
     language: legLanguage,
+    withholdEffects,
     q,
     clock,
     telephony,
@@ -1127,6 +1159,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     handoff: (target, input) => handOff(session, target, input),
     // O que o motor deste trecho recebeu: a frase de uma ferramenta só manda usar outra que ele tem.
     offeredTools: new Set(enabled.keys()),
+    ...(agenda !== undefined && { agenda }),
   });
 
   async function handleToolCall(owner: Leg, call: { id: string; name: string; args: unknown }): Promise<void> {
@@ -1270,7 +1303,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     const fitted = memory && fitCallerMemory(memory.notes, memory.followUps, lead);
     // O roteiro do motor simulado passa intacto, como em `composeInstructions`.
     const base = from.baseInstructions.startsWith(SIMULATED_PREFIX) ? from.baseInstructions : `${from.baseInstructions}\n\n${transferReturnInstruction(status)}`;
-    const instructions = composeInstructions(base, targets, undefined, fitted?.items ?? lead);
+    const instructions = withPlayground(composeInstructions(base, targets, undefined, fitted?.items ?? lead));
     const greeting = TRANSFER_RETURN_GREETINGS[spokenLanguageOf(row.language)];
     const piece = await choosePiece(row);
     const opened = await connectEngine(overrides?.engineId ?? row.engine, sessionConfig(row, instructions, greeting, enabled), row);
@@ -1318,8 +1351,9 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
    * são os da organização da ligação, lidos aqui pelo `q` dela, uma vez por trecho (a abertura e a
    * passagem): a chamada da ferramenta só lê de novo o token OAuth vencido, e nada fica para a ligação seguinte.
    */
-  const toolsFor = async (names: readonly string[], targets: readonly HandoffTarget[]): Promise<Map<string, Tool>> =>
-    enabledToolsFor({
+  const toolsFor = async (names: readonly string[], targets: readonly HandoffTarget[]): Promise<Map<string, Tool>> => {
+    await loadAgenda();
+    return enabledToolsFor({
       installed: deps.tools,
       names,
       targets,
@@ -1328,8 +1362,10 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       mcpServers: await sessionMcpServers(q, deps.secretKey, log),
       // A renovação do token grava numa transação curta própria: o `q` da ligação confirma cada consulta sozinha.
       mcpTokenStore: { secretKey: deps.secretKey, transaction: (fn) => withOrg(deps.db, organizationId, fn) },
+      agenda: agenda !== undefined,
       log,
     });
+  };
 
   /**
    * `pipeline_piece_unpriced` (3b-2): uma peça do pipeline sem preço conhecido. É motivo da linha do
@@ -1844,7 +1880,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       const handoff = { fromName: from.agent.name, reason: input.reason, summary: input.summary };
       const lead = handoffItems(handoff);
       const fitted = memory && fitCallerMemory(memory.notes, memory.followUps, lead);
-      const instructions = composeInstructions(next.instructions, targets, handoff, fitted?.items ?? []);
+      const instructions = withPlayground(composeInstructions(next.instructions, targets, handoff, fitted?.items ?? []));
       // O trecho novo usa o analista do agente novo, ou nenhum: o do trecho anterior não passa adiante.
       const nextAnalyst = await openAnalyst(next);
       // A peça do agente novo, com a chave lida antes da troca: depois dela, nada espera.
@@ -2063,12 +2099,21 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   async function run(): Promise<void> {
     const first = (await q.one<AgentRow>(`select ${AGENT_COLUMNS} from agents where id = $1`, [agentId])) ?? undefined;
     agent = first;
-    const call = await q.one<{ direction: "inbound" | "outbound"; from_e164: string | null; to_e164: string | null; call_back_of: string | null }>(
-      "select direction, from_e164, to_e164, call_back_of from calls where id = $1",
+    const call = await q.one<{ direction: "inbound" | "outbound"; channel: string; from_e164: string | null; to_e164: string | null; call_back_of: string | null }>(
+      "select direction, channel, from_e164, to_e164, call_back_of from calls where id = $1",
       [callId],
     );
     if (!first || !call) throw new Error(`Agent ${agentId} or call ${callId} not found in organization ${organizationId}`);
     visited.push(first);
+    // Playground: só a chamada pelo navegador pode ter sessão de teste. A leitura é pelo índice
+    // único de `call_id`; fora da chamada web, nada é consultado.
+    if (call.channel === "web") {
+      const playground = await playgroundForCall(q, callId);
+      if (playground) {
+        withholdEffects = !playground.realEffects;
+        playgroundBlock = playground.persona ? playgroundContextBlock(playground.persona) : null;
+      }
+    }
 
     await event("call_started", { direction: call.direction, from: call.from_e164, to: call.to_e164, agentId, ...input.started });
     transport.onHangup(() => void finish({ status: "completed", endReason: "caller_hangup", callerGone: true, openTurn: openTurnNow(), callerSpokeAfterAsk }));
@@ -2116,7 +2161,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       {
         ...sessionConfig(
           first,
-          composeInstructions(baseInstructions, targets, undefined, memory?.items),
+          withPlayground(composeInstructions(baseInstructions, targets, undefined, memory?.items)),
           // O aviso vem antes de tudo, e os motores falam a abertura ao conectar: o aviso entra
           // na frente da saudação. Lição do DeskcommCRM: na ligação recebida quem atende fala
           // primeiro; na que nós fazemos, quem atende diz "alô" e o agente responde a isso, então

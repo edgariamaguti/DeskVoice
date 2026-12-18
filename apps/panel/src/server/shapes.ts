@@ -139,7 +139,7 @@ export const AGENT_DEFAULTS: Omit<AgentValues, "name" | "engine"> = {
 export const TRUNK_COLUMNS = `id, name, host, username, auth_mode as "authMode", caller_id_e164 as "callerId",
   match_extra as "matchExtra", outbound_host as "outboundHost", status,
   inbound_allowed as "inboundAllowed", inbound_resolved_at as "inboundResolvedAt", true as "inboundFilter",
-  inbound_seen as "inboundSeen", inbound_warning as "inboundWarning", last_check_at as "lastCheckAt", last_error as "lastError", json_build_object('configured', secret_enc is not null) as secret`;
+  inbound_seen as "inboundSeen", inbound_refused as "inboundRefused", inbound_warning as "inboundWarning", last_check_at as "lastCheckAt", last_error as "lastError", json_build_object('configured', secret_enc is not null) as secret`;
 
 // Host, usuário e senha acabam dentro da configuração gerada do Asterisk: nada de quebra de linha
 // nem de caractere que abra seção ou comentário ali.

@@ -137,6 +137,24 @@ describe("sonda SIP", () => {
     expect(await answer.hangup()).toMatchObject({ answered: false });
   });
 
+  it("INVITE com retransmit: o mesmo pedido sai de novo depois da resposta, e a resposta repetida é confirmada de novo", async () => {
+    const server = await fakeServer((request, remote) => {
+      const { startLine, headers } = parseSipMessage(request);
+      if (!startLine.startsWith("INVITE")) return "";
+      const via = (headers.get("via")?.[0] ?? "").replace(";rport", `;received=${remote.address};rport=${remote.port}`);
+      return [`SIP/2.0 401 Unauthorized`, `Via: ${via}`, `From: ${headers.get("from")?.[0]}`, `To: ${headers.get("to")?.[0]};tag=srv`, `Call-ID: ${headers.get("call-id")?.[0]}`, "CSeq: 1 INVITE", "Content-Length: 0", "", ""].join("\r\n");
+    });
+    open.push({ close: () => new Promise<void>((resolve) => server.socket.close(() => resolve())) });
+    const probe = await SipProbe.open("127.0.0.1", { targetPort: server.port });
+    open.push(probe);
+    const answer = await probe.invite("127.0.0.1", { port: server.port, to: "abc", line: "qwertyu", retransmit: 2 });
+    expect(answer).toMatchObject({ answered: true, status: 401 });
+    await expect.poll(() => server.requests.filter((request) => request.startsWith("ACK")).length).toBe(3);
+    const invites = server.requests.filter((request) => request.startsWith("INVITE"));
+    expect(invites).toHaveLength(3);
+    expect(new Set(invites).size).toBe(1);
+  });
+
   it("INVITE atendido: espera depois do 100, confirma no Contact da central, desliga com BYE e responde ao BYE da central", async () => {
     const server = await fakeServer(null);
     open.push({ close: () => new Promise<void>((resolve) => server.socket.close(() => resolve())) });

@@ -2,7 +2,7 @@
 // publica. O usuário `deskvoice` do `manager.conf` gerado só lê (`read = security`, `write =` vazio)
 // e a porta 5038 nunca sai da rede interna do Compose. O protocolo é texto: `Chave: valor` por linha,
 // e uma linha em branco fecha o bloco. Nada aqui pode derrubar o processo de voz nem atrasar uma
-// ligação: a AMI corre num socket à parte, e quem trata os eventos não toca a ligação.
+// ligação: a AMI corre num socket à parte, e quem a lê só grava em lote (`inbound-refused.ts`).
 import { connect as netConnect, type Socket } from "node:net";
 import { messageOf, silentLogger, type Logger } from "./log";
 import { realSchedule, type Schedule } from "./transport";
@@ -75,6 +75,14 @@ export interface AmiClientOptions {
   log?: Logger;
   /** Abre o socket. Sem ele, TCP de verdade. */
   connect?: (port: number, host: string) => Socket;
+}
+
+/**
+ * As opções do cliente AMI do processo de voz: o mesmo Asterisk da ARI, na porta 5038 (que não é
+ * publicada), com a mesma senha da ARI, e só os eventos de segurança.
+ */
+export function voiceAmiOptions(config: { ariUrl: string; ariUsername: string; ariPassword: string }, log: Logger): AmiClientOptions {
+  return { host: new URL(config.ariUrl).hostname, port: 5038, username: config.ariUsername, secret: config.ariPassword, events: "security", log };
 }
 
 const RECONNECT_MIN_MS = 1000;

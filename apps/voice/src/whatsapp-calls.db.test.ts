@@ -372,6 +372,10 @@ describe("ligação pelo WhatsApp: terminou sem nenhum som de quem ligou", { tim
     await waitFor(() => engine.audioBytes - before >= frames.reduce((sum, frame) => sum + frame.length / 2, 0), "the caller frames");
   };
   const missing = async (callId: string) => (await eventsOf(app, callId)).filter((event) => event.kind === "caller_audio_missing");
+  const notConnected = async (callId: string) => (await eventsOf(app, callId)).filter((event) => event.kind === "media_not_connected");
+  /** Os dois eventos do som de quem ligou, juntos: são exclusivos. */
+  const audioEvents = async (callId: string) =>
+    (await eventsOf(app, callId)).filter((event) => event.kind === "caller_audio_missing" || event.kind === "media_not_connected");
 
   it("nada chegou por mais de 10 s: grava o evento, mesmo com a conversa recebendo silêncio inventado o tempo todo", async () => {
     const { callId } = await talked("wa-audio-nothing", 12_000);
@@ -402,15 +406,17 @@ describe("ligação pelo WhatsApp: terminou sem nenhum som de quem ligou", { tim
     expect(await missing(callId)).toEqual([]);
   });
 
-  it("o connected nunca veio: sem evento, por mais tempo que a ligação dure", async () => {
+  // DESA-666 (#761): sem o `connected`, a ligação ficava igual à ligação com som, e apagava o aviso da Saúde.
+  it("o connected nunca veio: grava media_not_connected, e nunca caller_audio_missing", async () => {
     const { organizationId, ring } = await connected("wa-audio-never-connected");
     const call = ring();
     const callId = await answeredCall(organizationId);
-    time.advance(30_000);
+    time.advance(25_000);
     wacalls.hangUp(call);
     await waitFor(async () => (await callOf(app, callId)).status === "completed", "the call to close");
-    await settled(callId);
-    expect(await missing(callId)).toEqual([]);
+    expect(await waitFor(async () => ((await notConnected(callId)).length > 0 ? audioEvents(callId) : null), "the event")).toEqual([
+      { kind: "media_not_connected", payload: { channel: "whatsapp", messages: 0, samples: 0 } },
+    ]);
   });
 
   it("a fala de indisponível, sem som de quem ligou por mais de 10 s: sem evento (ela não espera ouvir ninguém)", async () => {
@@ -427,7 +433,7 @@ describe("ligação pelo WhatsApp: terminou sem nenhum som de quem ligou", { tim
     time.advance(12_000);
     await pump(() => call.status === "ended", "the DELETE after the notice");
     await settled(refused?.id ?? "");
-    expect(await missing(refused?.id ?? "")).toEqual([]);
+    expect(await audioEvents(refused?.id ?? "")).toEqual([]);
   });
 });
 

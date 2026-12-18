@@ -22,7 +22,9 @@ async function callerOf(ctx: ToolContext): Promise<string | null> {
 export function createAgendaMarcar(deps: ToolDeps = {}) {
   return defineTool({
     name: "agenda_marcar",
+    effect: "outside",
     available: deps.agenda !== undefined,
+    needsAgenda: true,
     description:
       "Marca um horário na agenda, depois que a pessoa confirmou o dia e a hora em voz alta. Chame só depois de ler o dia e a hora e ouvir o sim dela: sem `confirmed: true` nada é gravado. Use o horário exato que agenda_horarios_livres devolveu. NÃO use para trocar um horário já marcado (use agenda_remarcar), nem para marcar sem a confirmação da pessoa, nem para um horário que já passou. NÃO chame duas vezes para o mesmo pedido.",
     inputSchema: z.object({
@@ -45,7 +47,7 @@ export function createAgendaMarcar(deps: ToolDeps = {}) {
         };
       }
 
-      const client = deps.agenda;
+      const client = ctx.agenda ?? deps.agenda;
       if (!client) return { ok: false, noEffect: true, message: agendaNotWired("o horário não foi marcado") };
 
       if (new Date(input.starts_at).getTime() <= ctx.clock.now().getTime()) {

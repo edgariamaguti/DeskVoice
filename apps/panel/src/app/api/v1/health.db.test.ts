@@ -1,6 +1,6 @@
-import { enqueueTask, listenTasks, withOrg, withSystem } from "@deskvoice/core";
+import { encryptSecret, enqueueTask, listenTasks, withOrg, withSystem } from "@deskvoice/core";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AGENT_TOKEN, call, createOrganization, createUser, startPanel } from "../../../../test/kit";
+import { AGENT_TOKEN, SECRET_KEY, call, createOrganization, createUser, startPanel } from "../../../../test/kit";
 import type { HealthLine, HealthStatus } from "../../../server/health";
 import { POST as agent } from "./system/agent/route";
 import { GET as health } from "./system/health/route";
@@ -100,6 +100,39 @@ describe("system health", () => {
     expect(line(await read(owner.cookie), "whatsapp")).toBe("ok whatsapp_absent");
   });
 
+  it("the CRM schedule line: only for the organization that saved the CRM address, and a warning when its token does not open", async () => {
+    const save = (org: string, key: Buffer, crmUrl?: string) =>
+      withOrg(panel.app, org, (q) =>
+        q.exec("insert into settings (organization_id, key, value, secret) values ($1, 'whatsapp.connector', $2, true)", [
+          org,
+          JSON.stringify({ type: "deskcomm", url: "https://crm.example.com/api/v1/whatsapp/send", token: encryptSecret("dsk_token", key), ...(crmUrl !== undefined && { crmUrl }) }),
+        ]),
+      );
+    const ids = async (cookie: string) => (await read(cookie)).checks.map((check) => check.id);
+
+    const without = await createOrganization(panel.app, "health crm none");
+    expect(await ids((await createUser(panel.app, without, "owner")).cookie)).not.toContain("crm_agenda");
+
+    const noAddress = await createOrganization(panel.app, "health crm no address");
+    await save(noAddress, SECRET_KEY);
+    expect(await ids((await createUser(panel.app, noAddress, "owner")).cookie)).not.toContain("crm_agenda");
+
+    const ready = await createOrganization(panel.app, "health crm ready");
+    await save(ready, SECRET_KEY, "https://crm.example.com");
+    const readyReport = await read((await createUser(panel.app, ready, "owner")).cookie);
+    expect(line(readyReport, "crm_agenda")).toBe("ok crm_agenda_ready");
+    expect(readyReport.checks.at(-1)?.id).toBe("crm_agenda");
+    // O token não sai na conferência.
+    expect(JSON.stringify(readyReport)).not.toContain("dsk_token");
+
+    const broken = await createOrganization(panel.app, "health crm broken");
+    await save(broken, Buffer.alloc(32, 9), "https://crm.example.com");
+    expect(line(await read((await createUser(panel.app, broken, "owner")).cookie), "crm_agenda")).toBe("warn crm_agenda_unreadable");
+
+    // Sem sessão a linha não existe: ela é da organização.
+    expect((await read()).checks.map((check) => check.id)).not.toContain("crm_agenda");
+  });
+
   it("with a session, the line check counts only the organization's own lines; without one, the installation's", async () => {
     const a = await createOrganization(panel.app, "health lines A");
     const b = await createOrganization(panel.app, "health lines B");
@@ -125,6 +158,47 @@ describe("system health", () => {
     expect(ofB).toMatchObject({ status: "fail", reason: "trunk_down", params: { down: 1, total: 1 } });
     // Sem sessão, a rota pública segue somando a instalação.
     expect((await read()).checks.find((check) => check.id === "trunk")).toMatchObject({ status: "fail", reason: "trunk_down", params: { down: 1, total: 2 } });
+  });
+
+  it("T3: the refusal of the line filter warns only the organization of the line, only with a session, and goes away when the address is on the list", async () => {
+    const a = await createOrganization(panel.app, "health refused A");
+    const b = await createOrganization(panel.app, "health refused B");
+    const ownerA = await createUser(panel.app, a, "owner");
+    const ownerB = await createUser(panel.app, b, "owner");
+    const refusedAt = new Date(T0.getTime() - 60 * 60_000).toISOString();
+    const refused = JSON.stringify({ "198.51.100.7": { at: refusedAt, calls: 1 } });
+    const insert = (org: string, authMode: "register" | "ip", inboundRefused: string) =>
+      withOrg(panel.app, org, async (q) =>
+        (
+          await q.one<{ id: string }>(
+            `insert into trunks (organization_id, name, host, auth_mode, inbound_allowed, inbound_refused) values ($1, $2, 'sip.example.test', $3, '{203.0.113.9}', $4::jsonb) returning id`,
+            [org, `Operadora ${authMode}`, authMode, inboundRefused],
+          )
+        )?.id,
+      );
+    const lineA = await insert(a, "register", "{}");
+    // A linha por IP de A com uma recusa gravada: a Saúde não a lê.
+    const ipA = await insert(a, "ip", refused);
+    const lineB = await insert(b, "register", refused);
+    panel.voice.respond = (url) => {
+      if (url === "http://voice.test/health")
+        return Response.json({ asterisk: { status: "ok", detail: "connected" }, trunks: [lineA, ipA, lineB].map((id) => ({ id, status: "ok", detail: "The provider answers." })) });
+      throw new Error(`unexpected request to ${url}`);
+    };
+    expect(line(await read(ownerA.cookie), "trunk")).toBe("ok trunk_ok");
+    expect((await read(ownerB.cookie)).checks.find((check) => check.id === "trunk")).toMatchObject({
+      status: "warn",
+      reason: "trunk_refused",
+      params: { line: "Operadora register", address: "198.51.100.7", when: refusedAt },
+      action: "trunk_refused",
+    });
+    // Sem sessão (o `healthcheck.sh`), nada muda: nem aviso, nem nome de linha, nem endereço.
+    const anonymous = await read();
+    expect(line(anonymous, "trunk")).toBe("ok trunk_ok");
+    expect(JSON.stringify(anonymous)).not.toContain("198.51.100.7");
+    // O operador inclui o endereço: o aviso some.
+    await withOrg(panel.app, b, (q) => q.exec(`update trunks set inbound_allowed = '{203.0.113.9,198.51.100.7}' where id = $1`, [lineB]));
+    expect(line(await read(ownerB.cookie), "trunk")).toBe("ok trunk_ok");
   });
 
   it("with the voice process down: voice fails, and what depends on it says why it could not check", async () => {

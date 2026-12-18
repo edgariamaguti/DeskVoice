@@ -231,6 +231,11 @@ export interface Trunk {
    * (`status`/`lastError`): as conferências da linha não o apagam.
    */
   inboundWarning: string | null;
+  /**
+   * De onde vieram as ligações que o filtro de entrada da linha recusou, na mesma forma. Só a linha
+   * por registro grava.
+   */
+  inboundRefused?: InboundSeen;
   status: string;
   lastCheckAt: string | null;
   lastError: string | null;
@@ -298,6 +303,8 @@ export interface Engine {
   keyCheck: KeyCheck | null;
   priceCheckedOn: string;
   priceSource: string;
+  /** Centavos de dólar por minuto, quando a tabela do motor traz; `null` quando cobra só por token. */
+  centsPerMinute?: number | null;
   /**
    * Só o pipeline (fatia 5b-1): o motor que monta as peças de `agents.pipeline`. Nunca é o motor de um
    * agente: a tela o mostra desligado, e a API recusa gravá-lo em `engine`.

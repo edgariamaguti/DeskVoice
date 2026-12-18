@@ -341,10 +341,17 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
    * A ligação atendida pelo agente terminou: se ficou conectada 10 s ou mais sem nenhuma amostra
    * diferente de zero de quem ligou, grava `caller_audio_missing`. Sem isto, o caso de 30/11 (o áudio
    * de quem liga parou de chegar, e a gravação ficou em zero exato) não deixava rastro nenhum.
+   * Se a mídia nunca conectou, grava `media_not_connected` (DESA-666, #761), de qualquer duração:
+   * não houve medição nenhuma. Os dois eventos são exclusivos.
    */
   async function callerAudioMissing(organizationId: string, callId: string, heard: CallerAudio): Promise<void> {
-    if (heard.connectedMs === null || heard.connectedMs < CALLER_AUDIO_MIN_CONNECTED_MS || heard.nonZero > 0) return;
     const { messages, samples } = heard;
+    if (heard.connectedMs === null) {
+      log("warn", "WhatsApp call ended without the media connecting", { callId, messages, samples });
+      await withOrg(db, organizationId, (q) => recordEvent(q, callId, "media_not_connected", { channel: "whatsapp", messages, samples }, clock.now()));
+      return;
+    }
+    if (heard.connectedMs < CALLER_AUDIO_MIN_CONNECTED_MS || heard.nonZero > 0) return;
     const connectedSeconds = Math.round(heard.connectedMs / 1000);
     log("warn", "WhatsApp call ended without any caller audio", { callId, messages, samples, connectedSeconds });
     await withOrg(db, organizationId, (q) => recordEvent(q, callId, "caller_audio_missing", { channel: "whatsapp", messages, samples, connectedSeconds }, clock.now()));
@@ -435,9 +442,13 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
     const { callId, agentId } = outcome;
 
     let transport: WhatsAppTransport;
+    // A perna solta antes de o atendimento terminar (o WaCalls recusou, ou quem ligou desligou antes)
+    // é de ligação não atendida: não grava `media_not_connected` (DESA-666).
+    let answered = false;
     try {
       // Só aqui, no atendimento pelo agente: a fala de indisponível não espera ouvir ninguém.
       transport = await answer(event, entry, callId, (heard) => {
+        if (!answered) return;
         callerAudioMissing(organizationId, callId, heard).catch((error: unknown) => {
           log("error", "could not record that a WhatsApp call had no caller audio", { callId, error: messageOf(error) });
         });
@@ -453,6 +464,7 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
       );
       return false;
     }
+    answered = true;
     const conversation = startCallSession(deps.session, { organizationId, callId, agentId, transport, started: { channel: "whatsapp" } });
     deps.onSession(conversation);
     void conversation.done.finally(() => live.delete(event.id));

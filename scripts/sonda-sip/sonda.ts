@@ -163,9 +163,11 @@ export class SipProbe {
    * Request-URI, como a operadora a manda: o número, "s" ou um texto como "abc"), com `from` como
    * quem liga. Com `line`, leva o parâmetro `line` do registro de uma linha. Espera a resposta final
    * e a confirma (ACK). Atendida, a ligação fica de pé até `hangup`. A oferta de áudio aponta para
-   * uma porta vizinha onde ninguém escuta: a sonda não fala nem ouve.
+   * uma porta vizinha onde ninguém escuta: a sonda não fala nem ouve. Com `retransmit`, o mesmo
+   * INVITE (mesmo Call-ID, branch e CSeq) sai de novo essa quantidade de vezes depois da resposta
+   * final, 200 ms entre uma e outra: é o que a central vê quando o UDP retransmite o pedido.
    */
-  async invite(target: string, options: { port?: number; to: string; from?: string; line?: string; timeoutMs?: number }): Promise<InviteAnswer> {
+  async invite(target: string, options: { port?: number; to: string; from?: string; line?: string; timeoutMs?: number; retransmit?: number }): Promise<InviteAnswer> {
     const port = options.port ?? 5060;
     const from = options.from ?? "sonda";
     const lineParam = options.line === undefined ? "" : `;line=${options.line}`;
@@ -220,6 +222,10 @@ export class SipProbe {
     const ack = [...head("ACK", accepted ? remote : uri, accepted ? `z9hG4bK${token()}` : branch, to, 1), "Content-Length: 0", "", ""].join(CRLF);
     this.acks.set(callId, ack);
     this.socket.send(ack, port, target);
+    for (let copy = 0; copy < (options.retransmit ?? 0); copy++) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      this.socket.send(request, port, target);
+    }
     if (!accepted) return { ...answer, hangup: nothing };
     let hungUp = false;
     return {

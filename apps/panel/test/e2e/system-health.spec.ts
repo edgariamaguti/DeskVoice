@@ -21,7 +21,10 @@ test("saúde do sistema: cada peça e cada ligação aparecem, na ordem de depur
   await expect(page).toHaveURL(/\/health$/);
   await expect(page.getByRole("heading", { level: 1, name: health.title })).toBeVisible();
 
-  const order = Object.keys(health.lines) as Array<keyof typeof health.lines>;
+  // A agenda do DeskcommCRM só aparece para a organização que gravou o endereço do CRM, e a
+  // instalação nova não tem nenhuma: ela fica fora da conferência de "cada linha aparece".
+  const conditional: ReadonlyArray<keyof typeof health.lines> = ["crm_agenda"];
+  const order = (Object.keys(health.lines) as Array<keyof typeof health.lines>).filter((id) => !conditional.includes(id));
   for (const id of order) await expect(line(page, id)).toHaveCount(1);
   await expect(lines(page)).toHaveText(order.map((id) => new RegExp(`^${escape(health.lines[id])}`)));
 

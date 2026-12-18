@@ -12,3 +12,5 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: actions/github-script@v7
       - run: echo oi
+      - run: echo "${{ github.head_ref }}"
+      - run: echo "${{ github.repository }}"

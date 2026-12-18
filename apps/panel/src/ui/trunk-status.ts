@@ -54,10 +54,21 @@ export function allowedView(trunk: Pick<Trunk, "inboundWarning" | "inboundAllowe
   return listed ? { value: "list", others: true, warning } : { value: "allowedNone", others: false, warning };
 }
 
-/** O bloco "Ligações recebidas nos últimos 30 dias, por endereço" da linha por registro. */
+/** Os blocos "Ligações recebidas" e "Ligações recusadas pelo filtro" (últimos 30 dias, por endereço) da linha por registro. */
 export interface SeenView {
   /** Da ligação mais recente para a mais antiga, cada endereço marcado na lista do filtro ou fora dela. */
   rows: Array<{ address: string; calls: number; at: string; inList: boolean }>;
+}
+
+/**
+ * Uma das duas listas de endereços da linha por registro (`inboundSeen` ou `inboundRefused`, com a
+ * mesma forma), dos últimos 30 dias, cada endereço conferido contra a lista que o filtro aceita
+ * (`inboundAllowed`). A linha por IP não mostra nenhuma das duas.
+ */
+function addressesView(trunk: Pick<Trunk, "authMode" | "inboundAllowed">, addresses: unknown, now: Date): SeenView | null {
+  if (trunk.authMode !== "register") return null;
+  const allowed = trunk.inboundAllowed ?? [];
+  return { rows: recentInboundSeen(inboundSeenOf(addresses), now).map((entry) => ({ ...entry, inList: inAllowedList(entry.address, allowed) })) };
 }
 
 /**
@@ -66,7 +77,14 @@ export interface SeenView {
  * quem confirma com a operadora e inclui em Endereços extras é o operador.
  */
 export function seenView(trunk: Pick<Trunk, "authMode" | "inboundAllowed" | "inboundSeen">, now: Date): SeenView | null {
-  if (trunk.authMode !== "register") return null;
-  const allowed = trunk.inboundAllowed ?? [];
-  return { rows: recentInboundSeen(inboundSeenOf(trunk.inboundSeen), now).map((entry) => ({ ...entry, inList: inAllowedList(entry.address, allowed) })) };
+  return addressesView(trunk, trunk.inboundSeen, now);
+}
+
+/**
+ * De onde vieram as ligações que o filtro da linha por registro recusou nos últimos 30 dias. O
+ * endereço que o operador incluiu em Endereços extras depois da recusa aparece "já está na lista".
+ * Também aqui nenhum endereço entra na lista sozinho.
+ */
+export function refusedView(trunk: Pick<Trunk, "authMode" | "inboundAllowed" | "inboundRefused">, now: Date): SeenView | null {
+  return addressesView(trunk, trunk.inboundRefused, now);
 }

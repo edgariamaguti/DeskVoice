@@ -1,3 +1,4 @@
+import { inAllowedList, inboundSeenOf } from "@deskvoice/core/inbound-seen";
 import { fill } from "../i18n/locales";
 import ptBR, { type HealthAction, type HealthReason } from "../i18n/pt-BR/health";
 import type { KeyCheckView } from "./engine-key";
@@ -14,7 +15,7 @@ import type { WhatsAppCallsView } from "./whatsapp-calls";
  * isso é uma lista escrita aqui, e não descoberta por pasta. Linha nova é peça nova do sistema
  * (contêiner, ligação), que já pede mudança no Compose e no `install/healthcheck.sh`.
  */
-export const HEALTH_ORDER = ["panel", "database", "voice", "telephony", "routines", "agent", "trunk", "engine", "whatsapp", "whatsapp_calls"] as const;
+export const HEALTH_ORDER = ["panel", "database", "voice", "telephony", "routines", "agent", "trunk", "engine", "whatsapp", "whatsapp_calls", "crm_agenda"] as const;
 export type HealthId = (typeof HEALTH_ORDER)[number];
 export type HealthStatus = "ok" | "warn" | "fail";
 type Params = Record<string, string | number>;
@@ -82,13 +83,46 @@ export function agentLine(agent: { lastSeenAt: Date | null } | null, now: Date):
   return minutes(agent.lastSeenAt, now) > AGENT_SILENT_MINUTES ? warn("agent_silent", { when }) : ok("agent_ok", { when });
 }
 
-export function trunkLine(voice: VoiceHealth | null): HealthCheck {
+/** Quanto tempo a recusa de um endereço fora da lista fica acesa na Saúde depois da última ligação. */
+export const TRUNK_REFUSED_HOURS = 24;
+
+/** O que a Saúde lê das linhas por registro da organização (`trunks.inbound_allowed` e `inbound_refused`). */
+export interface RefusedTrunk {
+  name: string;
+  inboundAllowed: readonly string[] | null;
+  inboundRefused: unknown;
+}
+
+/**
+ * A recusa mais recente, nas últimas 24 h, de um endereço que continua fora da lista do filtro. Some
+ * sozinha quando o operador inclui o endereço em Endereços extras, ou 24 h depois da última recusa.
+ */
+function latestRefusal(trunks: readonly RefusedTrunk[], now: Date): { line: string; address: string; when: string } | null {
+  const since = now.getTime() - TRUNK_REFUSED_HOURS * 60 * 60 * 1000;
+  let latest: { line: string; address: string; when: string; time: number } | null = null;
+  for (const trunk of trunks) {
+    for (const [address, entry] of Object.entries(inboundSeenOf(trunk.inboundRefused))) {
+      const time = Date.parse(entry.at);
+      if (time < since || inAllowedList(address, trunk.inboundAllowed ?? [])) continue;
+      if (!latest || time > latest.time) latest = { line: trunk.name, address, when: entry.at, time };
+    }
+  }
+  return latest && { line: latest.line, address: latest.address, when: latest.when };
+}
+
+/**
+ * A linha com problema vence a recusa: a recusa só aparece com todas as linhas em ordem. `refused`
+ * são as linhas por registro da organização da sessão; sem ele (a Saúde sem sessão e o
+ * `healthcheck.sh`), a linha é a de sempre.
+ */
+export function trunkLine(voice: VoiceHealth | null, refused?: { trunks: readonly RefusedTrunk[]; now: Date }): HealthCheck {
   if (!voice) return warn("needs_voice");
   const total = voice.trunks.length;
   const down = voice.trunks.filter((line) => line.status !== "ok").length;
   if (total === 0) return warn("trunk_none");
-  if (down === 0) return ok("trunk_ok");
-  return voice.trunks.some((line) => line.status === "fail") ? fail("trunk_down", { down, total }) : warn("trunk_down", { down, total });
+  if (down > 0) return voice.trunks.some((line) => line.status === "fail") ? fail("trunk_down", { down, total }) : warn("trunk_down", { down, total });
+  const refusal = refused ? latestRefusal(refused.trunks, refused.now) : null;
+  return refusal ? warn("trunk_refused", refusal) : ok("trunk_ok");
 }
 
 export interface EngineKeys {
@@ -193,6 +227,16 @@ export function whatsappCallsLine(
 }
 
 /** As linhas na ordem de depuração e o pior estado entre elas. Linha ausente (sem sessão) fica de fora. */
+/**
+ * A agenda do DeskcommCRM da organização (fatia 1b da issue 330, decisão 0023). Só aparece para quem
+ * gravou o endereço do CRM. `unreadable`: o token gravado não abre com a chave desta instalação, e a
+ * ligação segue sem as ferramentas de agenda, como a regra 4 da 0023 manda. Sem esta linha, quem
+ * marcou as ferramentas na tela não tem como saber que elas não vão para a ligação.
+ */
+export function crmAgendaLine(state: "ready" | "unreadable"): HealthCheck {
+  return state === "ready" ? ok("crm_agenda_ready") : warn("crm_agenda_unreadable");
+}
+
 export function healthReport(lines: Partial<Record<HealthId, HealthCheck>>): { worst: HealthStatus; checks: HealthLine[] } {
   const checks = HEALTH_ORDER.flatMap((id) => {
     const line = lines[id];

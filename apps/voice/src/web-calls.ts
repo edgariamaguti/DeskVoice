@@ -28,14 +28,24 @@ const CLOSE_BAD_REQUEST = 4400;
 const CLOSE_UNAUTHORIZED = 4401;
 const PATHS = new Set(["/voice-ws", "/"]);
 
-export type WebCallRefusalCode = "agent_not_found" | "agent_disabled" | "engine_not_configured" | "engine_not_installed" | "engine_simulated" | "too_many_web_calls" | "spend_cap_reached";
+export type WebCallRefusalCode = "agent_not_found" | "agent_disabled" | "engine_not_configured" | "engine_not_installed" | "engine_simulated" | "too_many_web_calls" | "spend_cap_reached" | "scenario_not_found";
 /**
  * Chamadas pelo navegador ao mesmo tempo, por organização (as que esperam a conexão contam).
  * Cada chamada já tem teto de custo e de duração; sem este, um laço na tela abriria chamadas sem
  * fim e o gasto somado não teria limite.
  */
 export const MAX_WEB_CALLS_PER_ORGANIZATION = 3;
-export type WebCallRequest = { callId: string; token: string; expiresInSeconds: number } | { code: WebCallRefusalCode; message: string };
+export type WebCallRequest = { callId: string; token: string; expiresInSeconds: number; playgroundSessionId?: string } | { code: WebCallRefusalCode; message: string };
+
+/**
+ * A sessão de Playground de Ligação pedida junto com a chamada (spec de 16/12/2026): o cenário
+ * (nulo na conversa livre) e se o dono/admin ligou os efeitos reais. Sem ela, a chamada é a de
+ * sempre. A sessão nasce na mesma transação da chamada: ou as duas existem, ou nenhuma.
+ */
+export interface WebCallPlayground {
+  scenarioId: string | null;
+  realEffects: boolean;
+}
 
 export interface WebCallsDeps {
   db: Db;
@@ -53,7 +63,7 @@ export interface WebCallsDeps {
 
 export interface WebCalls {
   port: number;
-  request(input: { organizationId: string; agentId: string; userId: string }): Promise<WebCallRequest>;
+  request(input: { organizationId: string; agentId: string; userId: string; playground?: WebCallPlayground }): Promise<WebCallRequest>;
   health(): { status: "ok" | "fail"; detail: string };
   close(): Promise<void>;
 }
@@ -262,14 +272,14 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
   return {
     port: (http.address() as AddressInfo).port,
 
-    async request(input) {
+    async request(input: { organizationId: string; agentId: string; userId: string; playground?: WebCallPlayground }) {
       const { engines } = deps.session;
       // Reserva a vaga antes de qualquer espera: dois pedidos simultâneos não passam os dois pelo teto.
       const slot = reserve(input.organizationId);
       if (!slot) {
         return { code: "too_many_web_calls", message: `This organization already has ${MAX_WEB_CALLS_PER_ORGANIZATION} browser calls at the same time. End one of them, or wait a minute, and call again.` };
       }
-      const prepared = await withOrg(db, input.organizationId, async (q): Promise<{ callId: string } | { code: WebCallRefusalCode; message: string }> => {
+      const prepared = await withOrg(db, input.organizationId, async (q): Promise<{ callId: string; playgroundSessionId?: string } | { code: WebCallRefusalCode; message: string }> => {
         // O teto de gasto do mês (fatia 7c), antes do agente. Sem teto, nada é somado. Só esta recusa
         // vira linha `refused` com `call_refused`, como na operadora e no WhatsApp: o teto é um estado
         // da organização, que quem administra precisa ver na linha do tempo. As outras recusas daqui
@@ -311,12 +321,26 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
             if (typeof key?.value !== "string") return { code: "engine_not_configured", message: `No API key is saved for the voice engine ${engine.label}. Save it in the settings before calling.` };
           }
         }
+        // O cenário do playground é conferido antes de a chamada nascer: um cenário apagado ou de
+        // outra organização recusa a sessão sem deixar chamada órfã.
+        let scenarioId: string | null = null;
+        if (input.playground && input.playground.scenarioId !== null) {
+          const scenario = await q.one<{ id: string }>("select id from playground_scenarios where id = $1", [input.playground.scenarioId]);
+          if (!scenario) return { code: "scenario_not_found", message: "This playground scenario does not exist in this organization." };
+          scenarioId = scenario.id;
+        }
         const call = await q.one<{ id: string }>(
           "insert into calls (organization_id, agent_id, direction, channel, status, engine, started_at) values ($1, $2, 'inbound', 'web', 'ringing', $3, $4) returning id",
           [input.organizationId, input.agentId, pipeline ? "pipeline" : agent.engine, clock.now()],
         );
         if (!call) throw new Error("Web call was not created");
-        return { callId: call.id };
+        if (!input.playground) return { callId: call.id };
+        const session = await q.one<{ id: string }>(
+          "insert into playground_sessions (organization_id, agent_id, scenario_id, call_id, user_id, real_effects, created_at) values ($1, $2, $3, $4, $5, $6, $7) returning id",
+          [input.organizationId, input.agentId, scenarioId, call.id, input.userId, input.playground.realEffects, clock.now()],
+        );
+        if (!session) throw new Error("Playground session was not created");
+        return { callId: call.id, playgroundSessionId: session.id };
       }).catch((error: unknown) => {
         // O banco falhou antes de existir chamada: a vaga reservada não pode ficar presa.
         release(slot);
@@ -340,7 +364,7 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
       };
       entry.cancelExpiry = schedule(() => timedOut(entry), WEB_TOKEN_TTL_SECONDS * 1000);
       pending.add(entry);
-      return { callId: prepared.callId, token, expiresInSeconds: WEB_TOKEN_TTL_SECONDS };
+      return { callId: prepared.callId, token, expiresInSeconds: WEB_TOKEN_TTL_SECONDS, ...(prepared.playgroundSessionId !== undefined && { playgroundSessionId: prepared.playgroundSessionId }) };
     },
 
     health: () => ({ status: "ok", detail: `Listening for browser calls on port ${(http.address() as AddressInfo | null)?.port ?? deps.port}.` }),

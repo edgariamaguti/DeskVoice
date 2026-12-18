@@ -27,13 +27,15 @@ export function listDecisionModels(): Promise<DecisionModel[]> {
 }
 
 /**
- * As ferramentas que o operador pode marcar no agente. A que declara `available: false` (a agenda,
- * que nenhum app liga ainda) fica de fora: a sessão não a ofereceria ao motor, e a marca sumiria
- * em silêncio. A que a sessão oferece sozinha (`offeredBySession`: a passagem entre agentes) também
- * fica: ela não é caixa de marcar.
+ * As ferramentas que o operador pode marcar no agente. A que declara `available: false` fica de fora:
+ * a sessão não a ofereceria ao motor, e a marca sumiria em silêncio. A de agenda é a exceção quando a
+ * organização ligou a agenda do CRM (`orgHasAgenda`, fatia 1b da issue 330): aí a sessão a oferece, e a tela
+ * a deixa marcar. A que a sessão oferece sozinha (`offeredBySession`: a passagem entre agentes) também
+ * fica de fora: ela não é caixa de marcar.
  */
-export async function listTools(): Promise<Array<{ name: string; description: string }>> {
-  return (await (tools ??= loadAll(toolModules))).filter((tool) => tool.available !== false && tool.offeredBySession !== true).map((tool) => ({ name: tool.name, description: tool.description }));
+export async function listTools(orgHasAgenda = false): Promise<Array<{ name: string; description: string }>> {
+  const offered = (tool: Tool): boolean => tool.available !== false || (tool.needsAgenda === true && orgHasAgenda);
+  return (await (tools ??= loadAll(toolModules))).filter((tool) => offered(tool) && tool.offeredBySession !== true).map((tool) => ({ name: tool.name, description: tool.description }));
 }
 
 export const engineKeySetting = (engineId: string): string => `engine.${engineId}.api_key`;

@@ -37,13 +37,14 @@ export function recentInboundSeen(seen: InboundSeen, now: Date): Array<{ address
 }
 
 /**
- * Soma uma ligação vinda de `address` (B5): o endereço novo entra com uma ligação, o que já estava
- * soma uma e leva a hora de agora. Sai quem passou 30 dias sem aparecer, e com mais de 32 ficam os
- * mais recentes.
+ * Soma `calls` ligações vindas de `address` (B5; uma, se não diz): o endereço novo entra com elas, o
+ * que já estava soma e leva a hora de agora. Sai quem passou 30 dias sem aparecer, e com mais de 32
+ * ficam os mais recentes. Serve às duas listas da linha com a mesma forma: as ligações que entraram
+ * (`inbound_seen`) e as que o filtro da linha recusou (`inbound_refused`, somadas em lote).
  */
-export function mergeInboundSeen(seen: InboundSeen, address: string, now: Date): InboundSeen {
+export function mergeInboundSeen(seen: InboundSeen, address: string, now: Date, calls = 1): InboundSeen {
   const at = now.toISOString();
-  const next: InboundSeen = { ...seen, [address]: { at, calls: (seen[address]?.calls ?? 0) + 1 } };
+  const next: InboundSeen = { ...seen, [address]: { at, calls: (seen[address]?.calls ?? 0) + calls } };
   return Object.fromEntries(recentInboundSeen(next, now).slice(0, INBOUND_SEEN_MAX).map(({ address: key, ...entry }) => [key, entry]));
 }
 

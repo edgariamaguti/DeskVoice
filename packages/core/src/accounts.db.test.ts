@@ -141,13 +141,15 @@ describe("grantInstallationAdmin (a saída de emergência)", () => {
     const operator = await member(org, "operator");
     expect(await admin(operator.accountId)).toBe(false);
 
-    expect(await grantInstallationAdmin(app, operator.email.toUpperCase(), now)).toEqual({ granted: true, accountId: operator.accountId });
+    expect(await grantInstallationAdmin(app, operator.email.toUpperCase(), "Emergência", now)).toEqual({ granted: true, accountId: operator.accountId });
     expect(await admin(operator.accountId)).toBe(true);
-    expect(await grantInstallationAdmin(app, operator.email, now)).toEqual({ granted: false, reason: "already_granted" });
-    expect(await grantInstallationAdmin(app, `ninguem-${randomUUID()}@example.test`, now)).toEqual({ granted: false, reason: "email_not_found" });
+    expect(await grantInstallationAdmin(app, operator.email, "Emergência", now)).toEqual({ granted: false, reason: "already_granted" });
+    expect(await grantInstallationAdmin(app, `ninguem-${randomUUID()}@example.test`, "Emergência", now)).toEqual({ granted: false, reason: "email_not_found" });
 
     const events = await owner.pool.query("select kind, actor_account_id, organization_id, payload from installation_events where payload->>'account_id' = $1", [operator.accountId]);
-    expect(events.rows).toEqual([{ kind: "installation_admin_granted", actor_account_id: null, organization_id: null, payload: { account_id: operator.accountId, source: "command" } }]);
+    expect(events.rows).toEqual([
+      { kind: "installation_admin_granted", actor_account_id: null, organization_id: org, payload: { account_id: operator.accountId, source: "command", origin_organization_id: org } },
+    ]);
   });
 });
 
@@ -243,7 +245,7 @@ describe("deleteAccountIfOrphan (removing the last link)", () => {
   it("records the loss of the installation mark in the installation audit", async () => {
     const org = await createOrganization(app, "Órfã com marca");
     const person = await member(org, "owner");
-    expect(await grantInstallationAdmin(app, person.email, now)).toMatchObject({ granted: true });
+    expect(await grantInstallationAdmin(app, person.email, "Órfã com marca", now)).toMatchObject({ granted: true });
     await dropLink(org, person.userId);
 
     expect(await deleteAccountIfOrphan(app, person.accountId, now, { organizationId: org })).toBe(true);

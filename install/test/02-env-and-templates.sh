@@ -91,6 +91,7 @@ contains "o manager.conf recebe a senha da ARI" "$(cat "$G/manager.conf")" "secr
 equal "o manager.conf tem um usuário só, o deskvoice" "[general] [deskvoice]" "$(grep -E '^\[' "$G/manager.conf" | tr '\n' ' ' | sed 's/ $//')"
 equal "o manager.conf: o usuário só lê a classe de segurança, não manda nada, e só o FailedACL passa" "read = security|write =|eventfilter = Event: FailedACL" "$(grep -E '^(read|write|eventfilter)[[:space:]]*=' "$G/manager.conf" | tr '\n' '|' | sed 's/|$//')"
 refuse "o manager.conf não liga a AMI por HTTP" grep -Eq '^[[:space:]]*webenabled' "$G/manager.conf"
+equal "o manager.conf: a AMI ligada, na 5038, escutando em todas as interfaces do contêiner (a porta não sai dele)" "enabled = yes|port = 5038|bindaddr = 0.0.0.0" "$(grep -E '^(enabled|port|bindaddr)[[:space:]]*=' "$G/manager.conf" | tr '\n' '|' | sed 's/|$//')"
 check "o manager.conf não escreve uma linha de log a cada conexão" grep -qx 'displayconnects = no' "$G/manager.conf"
 contains "o compose monta o manager.conf gerado" "$(grep -E '^\s+- \./asterisk/' "$D/docker-compose.yml")" "./asterisk/generated/manager.conf:/etc/asterisk/manager.conf:ro"
 equal "o manager.conf mudado é recarregado pelo módulo manager, sem reiniciar" manager "$(asterisk_module_of manager.conf)"

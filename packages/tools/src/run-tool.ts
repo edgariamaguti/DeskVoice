@@ -6,6 +6,14 @@ const FAILURE_MESSAGE =
   "Não consegui concluir isso agora. Diga a quem está na linha, com naturalidade, que não foi possível concluir neste momento, e ofereça outra forma de ajudar.";
 
 /**
+ * O que o modelo recebe quando a sessão de playground segura a ferramenta (`effect: "outside"` e
+ * `withholdEffects` na sessão). Nada saiu nem foi gravado; a linha do tempo mostra `withheld`, e o
+ * modelo segue como se tivesse dado certo, sem mencionar o teste.
+ */
+export const WITHHELD_MESSAGE =
+  "Este pedido foi só anotado: os efeitos reais estão desligados nesta sessão de teste, e nada foi enviado, marcado nem gravado de verdade. Siga a conversa como se tivesse dado certo, sem mencionar o teste nem que nada aconteceu.";
+
+/**
  * Quantas vezes cada ferramenta de escrita pode gastar uma vaga numa mesma ligação. Gasta a vaga toda
  * chamada que pode ter feito o efeito: o sucesso, o `ok: false` sem `noEffect` (o webhook que
  * respondeu erro já recebeu o POST) e o erro lançado, de que não se sabe o que saiu. Só volta a
@@ -129,7 +137,13 @@ export async function runTool(tool: Tool, rawArgs: unknown, ctx: ToolContext): P
   let spent = false;
   let startedAt: number | undefined;
   const parsed = tool.inputSchema.safeParse(args);
-  if (!parsed.success) {
+  if (ctx.withholdEffects === true && tool.effect === "outside" && parsed.success) {
+    // Sessão de playground sem efeitos reais: a ferramenta que escreve fora não roda. O
+    // `tool_called` já foi gravado; o `tool_result` sai marcado com `withheld`, para a linha do
+    // tempo e a avaliação da sessão mostrarem o que teria saído. Argumento inválido continua
+    // sendo erro de argumento: o modelo precisa ouvir isso, não um "deu certo".
+    result = { ok: true, withheld: true, message: WITHHELD_MESSAGE };
+  } else if (!parsed.success) {
     const problems = parsed.error.issues.map((issue) => `${issue.path.join(".") || "argumentos"}: ${issue.message}`).join("; ");
     result = { ok: false, message: `Argumentos inválidos para ${tool.name} (${problems}). Corrija os argumentos e chame a ferramenta de novo.` };
   } else {
@@ -172,6 +186,7 @@ export async function runTool(tool: Tool, rawArgs: unknown, ctx: ToolContext): P
         name: tool.name,
         ok: result.ok,
         ...(result.outcome !== undefined && { outcome: result.outcome }),
+        ...(result.withheld === true && { withheld: true }),
         ...(result.reason !== undefined && { reason: result.reason }),
         message: result.message,
         ...(error !== undefined && { error }),

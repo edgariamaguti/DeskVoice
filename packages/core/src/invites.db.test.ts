@@ -329,7 +329,7 @@ describe("the orphan account: removing a member whose account cleanup failed (fa
 
   it("treats the leftover account as no account: a new password, the old one gone, and the installation mark never comes back", async () => {
     const person = await personIn(orgB, "senha-velha");
-    expect(await grantInstallationAdmin(app, person.email, now)).toMatchObject({ granted: true });
+    expect(await grantInstallationAdmin(app, person.email, "Invites B", now)).toMatchObject({ granted: true });
     // A remoção apaga o vínculo; o passo seguinte, que apagaria a conta, "falhou" (não roda).
     await withOrg(app, orgB, (q) => q.exec("delete from users where id = $1", [person.userId]));
 
@@ -350,10 +350,11 @@ describe("the orphan account: removing a member whose account cleanup failed (fa
     expect(login?.passwordHash).toBe("senha-nova");
     expect(login?.member).toMatchObject({ organizationId: orgA, role: "admin" });
     expect(await installationEvents(person.accountId)).toEqual([
-      { kind: "installation_admin_granted", source: "command", organization_id: null },
+      { kind: "installation_admin_granted", source: "command", organization_id: orgB },
       { kind: "installation_admin_revoked", source: "orphan_on_invite", organization_id: orgA },
     ]);
-    expect(await installationEvents(result.accountId)).toEqual([]);
+    // A conta nova só tem o registro de que nasceu do convite: a marca da órfã nunca passa para ela.
+    expect(await installationEvents(result.accountId)).toEqual([{ kind: "account_created_by_invite", source: null, organization_id: orgA }]);
   });
 
   it("an orphan without the mark goes quietly, and the cleanup that runs later finds nothing to do", async () => {

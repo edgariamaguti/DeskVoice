@@ -117,6 +117,11 @@ export interface EnabledToolsInput {
    * não roda ferramenta): o token vencido não é renovado nem mandado.
    */
   mcpTokenStore?: McpTokenStore;
+  /**
+   * A organização da ligação ligou a agenda (`loadOrgAgenda` devolveu um cliente). Com isso, as
+   * ferramentas de agenda marcadas no agente chegam ao motor. Ausente: não ligou.
+   */
+  agenda?: boolean;
   log: Logger;
 }
 
@@ -163,7 +168,7 @@ export async function sessionMcpServers(q: OrgQuery, secretKey: Buffer | undefin
 }
 
 /** As ferramentas que o motor recebe para o agente. */
-export function enabledToolsFor({ installed, names, targets, canTransfer, returned, mcpServers = [], mcpTokenStore, log }: EnabledToolsInput): Map<string, Tool> {
+export function enabledToolsFor({ installed, names, targets, canTransfer, returned, mcpServers = [], mcpTokenStore, agenda = false, log }: EnabledToolsInput): Map<string, Tool> {
   const enabled = new Map<string, Tool>();
   // As MCP entram como as da pasta: o nome precisa estar marcado no agente (`agents.tools`) e no
   // servidor. A da pasta vem primeiro; a cerca do `__` garante que nenhuma da pasta tem esse nome.
@@ -176,7 +181,9 @@ export function enabledToolsFor({ installed, names, targets, canTransfer, return
     if (name === "transfer_to_human" && (!canTransfer || returned)) continue;
     // Ferramenta sem a peça de que depende (a agenda sem cliente) também some: oferecida, o motor a
     // chamaria em toda ligação de agendamento só para ouvir que ela não está ligada.
-    if (tool?.available === false) continue;
+    // A agenda é da organização (fatia 1b da #330): com o cliente dela, a ferramenta chega ao motor
+    // mesmo sem cliente no processo.
+    if (tool?.available === false && !(tool.needsAgenda === true && agenda)) continue;
     // A passagem não se marca: o que a liga é a lista de destinos, abaixo.
     if (tool?.offeredBySession === true) continue;
     if (tool) enabled.set(name, tool);

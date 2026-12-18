@@ -8,6 +8,8 @@
   das fatias 1a e 2a ([#587](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/587) e
   [#580](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/580)).
 - **Atualiza:** [`0001`](0001-fronteira-com-o-deskcomm.md)
+- **Atualizada por:** [`0023`](0023-agenda-do-crm-por-organizacao.md), que fixa como a ligação acha
+  o cliente da agenda da organização
 
 ## Contexto
 

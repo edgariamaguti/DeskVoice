@@ -741,6 +741,9 @@ export function Timeline({
         const seconds = Number(p.connectedSeconds).toLocaleString(locale, { maximumFractionDigits: 1 });
         return { ...base, tone: "neutral", icon: ClockCountdown, body: <Quiet>{fill(e.caller_audio_missing, { seconds })}</Quiet> };
       }
+      case "media_not_connected":
+        // Atendida pelo WhatsApp, mas a mídia nunca conectou (DESA-666, #761): não houve medição do som.
+        return { ...base, tone: "neutral", icon: ClockCountdown, body: <Quiet>{e.media_not_connected}</Quiet> };
       case "memory_loaded":
         // Só os ids e o tamanho: o texto das notas fica na tabela delas, onde o prazo o alcança.
         return {

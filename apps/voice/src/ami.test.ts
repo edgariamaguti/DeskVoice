@@ -1,6 +1,6 @@
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { AMI_BLOCK_MAX_BYTES, AMI_RECONNECT_MAX_MS, AmiParser, createAmiClient, type AmiBlock, type AmiClient } from "./ami";
+import { AMI_BLOCK_MAX_BYTES, AMI_RECONNECT_MAX_MS, AmiParser, createAmiClient, voiceAmiOptions, type AmiBlock, type AmiClient } from "./ami";
 import type { Logger } from "./log";
 import { waitFor } from "./testing/helpers";
 
@@ -132,6 +132,18 @@ describe("createAmiClient (T6)", () => {
     await waitFor(() => run.events.length === 1, "event");
     expect(Object.fromEntries(run.events[0] ?? [])).toEqual(FAILED_ACL_ENTRIES);
     expect(run.warns()).toEqual([]);
+  });
+
+  it("as opções do processo de voz: o Asterisk da ARI na 5038, a senha da ARI, e o login pede só Events: security", async () => {
+    const config = { ariUrl: "http://asterisk:8088", ariUsername: "deskvoice", ariPassword: "senha-da-ari" };
+    const options = voiceAmiOptions(config, () => undefined);
+    expect({ host: options.host, port: options.port, username: options.username, secret: options.secret, events: options.events }).toEqual({ host: "asterisk", port: 5038, username: "deskvoice", secret: "senha-da-ari", events: "security" });
+    ami = await fakeAmi("senha-da-ari");
+    let connected = false;
+    client = createAmiClient({ ...options, host: "127.0.0.1", port: ami.port, log: (_level, message) => void (connected ||= message === "asterisk manager interface connected") });
+    client.start();
+    await waitFor(() => connected, "login");
+    expect(ami.logins[0]).toBe("Action: Login\r\nUsername: deskvoice\r\nSecret: senha-da-ari\r\nEvents: security\r\n\r\n");
   });
 
   it("a conexão cai e não volta por várias tentativas: um warn só, espera crescente até 30 s; volta, e a próxima queda avisa de novo", async () => {

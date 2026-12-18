@@ -55,6 +55,8 @@ export const CALL_EVENT_KINDS = [
   "call_refused",
   // A ligação pelo WhatsApp passou 10 s conectada sem nenhuma amostra diferente de zero de quem ligou (DESA-591).
   "caller_audio_missing",
+  // A ligação pelo WhatsApp atendida pelo agente terminou sem a mídia conectar (DESA-666, #761).
+  "media_not_connected",
   "voicemail_left",
   "voicemail_failed",
   "cost_ceiling_reached",

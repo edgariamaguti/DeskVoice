@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedView, seenView, trunkFailure } from "./trunk-status";
+import { allowedView, refusedView, seenView, trunkFailure } from "./trunk-status";
 
 describe("trunkFailure", () => {
   const leftOut = "This line was left out of the telephony configuration: a line recognized by IP accepts an address block of at most /16 (IPv4) or /32 (IPv6).";
@@ -102,5 +102,29 @@ describe("seenView (T6)", () => {
 
   it("a line recognized by IP has no block", () => {
     expect(seenView({ authMode: "ip", inboundAllowed: ["203.0.113.9"], inboundSeen: { "203.0.113.9": { at: yesterday, calls: 1 } } }, NOW)).toBeNull();
+  });
+});
+
+describe("refusedView (T1)", () => {
+  const NOW = new Date("2026-11-30T12:00:00.000Z");
+  const yesterday = "2026-11-29T12:00:00.000Z";
+  const refused = { "198.51.100.7": { at: "2026-11-30T10:00:00.000Z", calls: 2 }, "203.0.113.9": { at: yesterday, calls: 1 }, "192.0.2.50": { at: "2026-10-30T11:59:59.000Z", calls: 5 } };
+  const line = (authMode: "register" | "ip", inboundAllowed: string[]) => refusedView({ authMode, inboundAllowed, inboundRefused: refused }, NOW);
+
+  it("the line by IP shows no refused calls", () => {
+    expect(line("ip", [])).toBeNull();
+  });
+
+  it("from the most recent, each marked outside the list or already on it, and older than 30 days left out", () => {
+    expect(line("register", ["203.0.113.0/24"])).toEqual({
+      rows: [
+        { address: "198.51.100.7", calls: 2, at: "2026-11-30T10:00:00.000Z", inList: false },
+        { address: "203.0.113.9", calls: 1, at: yesterday, inList: true },
+      ],
+    });
+  });
+
+  it("reads the refused calls, not the received ones", () => {
+    expect(refusedView({ authMode: "register", inboundAllowed: [], inboundRefused: {}, inboundSeen: refused } as Parameters<typeof refusedView>[0], NOW)).toEqual({ rows: [] });
   });
 });

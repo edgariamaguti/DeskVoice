@@ -15,6 +15,12 @@ describe("mergeInboundSeen (T2)", () => {
     expect(mergeInboundSeen(seen, "203.0.113.9", NOW)).toEqual({ "203.0.113.9": { at: NOW.toISOString(), calls: 41 }, "198.51.100.7": { at: daysAgo(1), calls: 2 } });
   });
 
+  it("em lote: soma as ligações que vieram de uma vez (as recusadas pelo filtro, DESA-544 2a)", () => {
+    const seen: InboundSeen = { "203.0.113.9": { at: daysAgo(3), calls: 4 } };
+    expect(mergeInboundSeen(seen, "203.0.113.9", NOW, 3)).toEqual({ "203.0.113.9": { at: NOW.toISOString(), calls: 7 } });
+    expect(mergeInboundSeen({}, "198.51.100.7", NOW, 2)).toEqual({ "198.51.100.7": { at: NOW.toISOString(), calls: 2 } });
+  });
+
   it("sai quem passou mais de 30 dias sem aparecer; quem apareceu há 30 dias fica", () => {
     const seen: InboundSeen = { "198.51.100.1": { at: daysAgo(30.001), calls: 9 }, "198.51.100.2": { at: daysAgo(30), calls: 3 } };
     expect(mergeInboundSeen(seen, "203.0.113.9", NOW)).toEqual({ "198.51.100.2": { at: daysAgo(30), calls: 3 }, "203.0.113.9": { at: NOW.toISOString(), calls: 1 } });

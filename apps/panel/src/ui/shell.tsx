@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Buildings, ChartBar, CircleHalf, GearSix, Headset, ListChecks, Moon, PhoneCall, PhoneOutgoing, PlugsConnected, SealQuestion, SignOut, Sun, UserCircle, UsersThree, Waveform } from "@phosphor-icons/react";
+import { Bell, Buildings, ChartBar, CircleHalf, Flask, GearSix, Headset, ListChecks, Moon, PhoneCall, PhoneOutgoing, PlugsConnected, SealQuestion, SignOut, Sun, UserCircle, UsersThree, Waveform } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -45,6 +45,7 @@ const NAV = [
     key: "build",
     items: [
       { href: "/agents", key: "agents", icon: Headset },
+      { href: "/playground", key: "playground", icon: Flask },
       { href: "/line", key: "line", icon: PlugsConnected },
       { href: "/outbound", key: "outbound", icon: PhoneOutgoing },
     ],

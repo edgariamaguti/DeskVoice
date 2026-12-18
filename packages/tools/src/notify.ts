@@ -90,7 +90,7 @@ export async function notifyHumans(ctx: ToolContext, body: NotificationBody, opt
       "select distinct whatsapp_e164 from users where organization_id = $1 and kind = 'member' and whatsapp_e164 is not null and disabled_at is null order by whatsapp_e164",
       [ctx.organizationId],
     );
-    if (users.length > 0 && (await isSimulatedCall(ctx))) withheld.push("whatsapp");
+    if (users.length > 0 && (ctx.withholdEffects === true || (await isSimulatedCall(ctx)))) withheld.push("whatsapp");
     else for (const user of users) targets.push({ channel: "whatsapp", target: user.whatsapp_e164 });
   }
 

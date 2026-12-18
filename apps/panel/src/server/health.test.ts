@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import en from "../i18n/en/health";
 import es from "../i18n/es/health";
 import ptBR from "../i18n/pt-BR/health";
-import { agentLine, anonymousEngineLine, databaseLine, engineLine, healthReport, routinesLine, telephonyLine, trunkLine, voiceLine, whatsappCallsLine, whatsappLine, type EngineKeys, type HealthCheck } from "./health";
+import { agentLine, anonymousEngineLine, crmAgendaLine, databaseLine, engineLine, healthReport, routinesLine, telephonyLine, trunkLine, voiceLine, whatsappCallsLine, whatsappLine, type EngineKeys, type HealthCheck, type RefusedTrunk } from "./health";
 import type { KeyCheckView } from "./engine-key";
 import type { VoiceHealth } from "./voice";
 import type { WhatsAppView } from "./whatsapp";
@@ -30,6 +30,48 @@ const view = (service: WhatsAppView["service"], status: WhatsAppView["status"] =
 });
 const brief = (line: HealthCheck): string => `${line.status} ${line.reason}`;
 const keys = (count: number, checks: EngineKeys["checks"] = []): EngineKeys => ({ keys: count, checks });
+
+describe("phone line: calls refused by the line filter (T2)", () => {
+  const refusedAt = (hours: number): string => new Date(now.getTime() - hours * 3_600_000).toISOString();
+  const trunk = (name: string, inboundAllowed: string[], inboundRefused: Record<string, { at: string; calls: number }>): RefusedTrunk => ({ name, inboundAllowed, inboundRefused });
+  const outside = [
+    trunk("Operadora A", ["203.0.113.9"], { "198.51.100.7": { at: refusedAt(3), calls: 1 } }),
+    trunk("Operadora B", [], { "192.0.2.10": { at: refusedAt(1), calls: 4 }, "192.0.2.11": { at: refusedAt(5), calls: 1 } }),
+  ];
+
+  it("a refusal outside the list in the last 24 hours warns, with the most recent case", () => {
+    const line = trunkLine(voice("ok", ["ok", "ok"]), { trunks: outside, now });
+    expect(brief(line)).toBe("warn trunk_refused");
+    expect(line.params).toEqual({ line: "Operadora B", address: "192.0.2.10", when: refusedAt(1) });
+    expect(line.action).toBe("trunk_refused");
+  });
+
+  it("a line with a problem wins over the refusal", () => {
+    expect(brief(trunkLine(voice("ok", ["ok", "warn"]), { trunks: outside, now }))).toBe("warn trunk_down");
+    expect(brief(trunkLine(voice("ok", ["fail", "ok"]), { trunks: outside, now }))).toBe("fail trunk_down");
+  });
+
+  it("an address already on the list, or a refusal more than 24 hours old, does not warn", () => {
+    const one = (inboundAllowed: string[], hours: number) => brief(trunkLine(voice("ok", ["ok"]), { trunks: [trunk("A", inboundAllowed, { "198.51.100.7": { at: refusedAt(hours), calls: 1 } })], now }));
+    expect([one(["198.51.100.0/24"], 1), one([], 25), one([], 23.9), one([], 24 + 1 / 60)]).toEqual(["ok trunk_ok", "ok trunk_ok", "warn trunk_refused", "ok trunk_ok"]);
+  });
+
+  it("without the second argument the line is the same as before", () => {
+    expect([trunkLine(voice("ok", ["ok"])), trunkLine(voice("ok", ["ok"]), { trunks: [], now }), trunkLine(voice("ok"), { trunks: outside, now }), trunkLine(null, { trunks: outside, now })].map(brief)).toEqual([
+      "ok trunk_ok",
+      "ok trunk_ok",
+      "warn trunk_none",
+      "warn needs_voice",
+    ]);
+  });
+
+  it("the reason and the action exist in the three languages, with the same placeholders", () => {
+    for (const dictionary of [ptBR, en, es]) {
+      expect(dictionary.reasons.trunk_refused).toMatch(/\{line\}.*\{address\}.*\{when\}/);
+      expect(dictionary.actions.trunk_refused.length).toBeGreaterThan(0);
+    }
+  });
+});
 
 describe("routines line", () => {
   const queue = (oldestDueAt: Date | null, listeners = 1) => routinesLine({ listeners, oldestDueAt }, now);
@@ -214,5 +256,14 @@ describe("the report", () => {
       expect(line.action).not.toBeNull();
       for (const t of [ptBR, en, es]) expect(t.actions[line.action ?? "needs_voice"].length).toBeGreaterThan(10);
     }
+  });
+});
+
+describe("CRM schedule line (slice 1b of issue 330, decision 0023)", () => {
+  it("a readable token is ok; one that does not open is a warning with a step to fix it", () => {
+    expect(brief(crmAgendaLine("ready"))).toBe("ok crm_agenda_ready");
+    const unreadable = crmAgendaLine("unreadable");
+    expect(brief(unreadable)).toBe("warn crm_agenda_unreadable");
+    expect(unreadable.action).toBe("crm_agenda_unreadable");
   });
 });

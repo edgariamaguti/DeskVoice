@@ -15,7 +15,7 @@ import { ActionStatus, ReadOnlyNotice, useAction, useErrorText } from "../../../
 import { formatDateTime, formatPhone } from "../../../ui/format";
 import { Badge, Button, Field, Notice, PageHeader, Panel, Select, Skeleton, TextArea, TextInput, type Tone } from "../../../ui/kit";
 import { useCanConfigure } from "../../../ui/me";
-import { allowedView, seenView, trunkFailure } from "../../../ui/trunk-status";
+import { allowedView, refusedView, seenView, trunkFailure } from "../../../ui/trunk-status";
 import type { Agent, IvrMenu, PhoneNumber, Setting, Trunk } from "../../../ui/types";
 import { WhatsAppCallsPanel } from "../settings/whatsapp-calls-panel";
 import { IvrMenusPanel, NumberAnswer } from "./ivr-menus";
@@ -50,7 +50,8 @@ function hostName(host: string): string | null {
  * De onde a central aceita a ligação desta linha, como o processo de voz gravou (R14). É o mesmo
  * conjunto que vira o filtro da linha na central, e o filtro vale para toda linha (contrato 11), sem
  * botão: para receber de um endereço novo da operadora, o operador o inclui em Endereços extras. A
- * linha por registro mostra também de onde vieram as ligações dela (`seenView`). Nenhum botão inclui
+ * linha por registro mostra também de onde vieram as ligações dela (`seenView`) e as que o filtro
+ * recusou (`refusedView`). Nenhum botão inclui
  * endereço: quem confirma o endereço é o operador, com a operadora.
  */
 function AllowedAddresses({ trunk, t }: { trunk: Trunk; t: LineDictionary }) {
@@ -58,7 +59,9 @@ function AllowedAddresses({ trunk, t }: { trunk: Trunk; t: LineDictionary }) {
   const name = hostName(trunk.host);
   const allowed = trunk.inboundAllowed ?? [];
   const view = allowedView(trunk);
-  const seen = seenView(trunk, new Date());
+  const now = new Date();
+  const seen = seenView(trunk, now);
+  const refused = refusedView(trunk, now);
   return (
     <div className="grid gap-1.5 rounded-sm bg-sunken p-4">
       <p>
@@ -80,6 +83,21 @@ function AllowedAddresses({ trunk, t }: { trunk: Trunk; t: LineDictionary }) {
               </li>
             ))}
           </ul>
+        </div>
+      ) : null}
+      {refused && refused.rows.length > 0 ? (
+        <div className="grid gap-1.5">
+          <p className="font-bold">{t.refusedTitle}</p>
+          <ul className="grid gap-1 text-[0.87rem]">
+            {refused.rows.map((row) => (
+              <li key={row.address} className="flex flex-wrap items-center gap-2">
+                <span className="data">{row.address}</span>
+                <span>{fill(row.calls === 1 ? t.seenCallsOne : t.seenCallsMany, { calls: row.calls, when: formatDateTime(row.at, locale) })}</span>
+                <Badge tone={row.inList ? "ok" : "warn"}>{row.inList ? t.refusedInList : t.seenOutside}</Badge>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[0.87rem] text-muted">{t.refusedHint}</p>
         </div>
       ) : null}
     </div>

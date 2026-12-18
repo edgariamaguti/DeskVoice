@@ -567,7 +567,7 @@ describe("the orphan account left by a failed cleanup (nota da revisora)", () =>
     const a = await createOrganization(panel.app, "auth órfã");
     const ownerA = await createUser(panel.app, a, "owner");
     const person = await createUser(panel.app, a, "operator");
-    expect(await grantInstallationAdmin(panel.app, person.email, NOW)).toMatchObject({ granted: true });
+    expect(await grantInstallationAdmin(panel.app, person.email, "auth órfã", NOW)).toMatchObject({ granted: true });
 
     orphanCleanup.fail = true;
     const removed = await call(removeMember, { method: "DELETE", cookie: ownerA.cookie, params: { id: person.id } });

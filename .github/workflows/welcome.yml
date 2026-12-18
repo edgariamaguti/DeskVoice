@@ -1,21 +1,32 @@
 name: welcome
 
-# Recebe quem abre o primeiro PR a partir de um fork. Só comenta: não mede, não julga mérito.
+# Recebe quem abre PR a partir de um fork. Só comenta: não mede, não julga mérito.
 #
-# `pull_request_target` roda com o token deste repositório, então este workflow NUNCA faz checkout
-# nem chama action de terceiros (cerca: fences/welcome-does-not-checkout.test.ts). Tudo o que vem
-# do PR entra por variável de ambiente, nunca interpolado no script.
+# Não usa `pull_request_target`: desde 03/12/2026 o GitHub recusa esse gatilho em repositório
+# público sem uma política de Actions que o libere (toda execução saía como startup_failure).
+# Dispara quando o `ci` de qualquer PR é pedido ou termina (`workflow_run`), e a agenda fica de
+# rede: em 17/12/2026 ela não disparou nenhuma vez em mais de 3 h, nem depois de desligar e
+# religar o workflow. `workflow_run` roda com o token deste repositório mesmo quando o `ci` veio
+# de um fork, então este job NUNCA faz checkout nem lê nada do evento: só lista os PRs pela API
+# e comenta (cerca: fences/welcome-does-not-checkout.test.ts).
 
 on:
-  pull_request_target:
-    types: [opened]
+  workflow_run:
+    workflows: [ci]
+    types: [requested, completed]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
 
 permissions: {}
+
+concurrency:
+  group: welcome
+  cancel-in-progress: false
 
 jobs:
   welcome:
     name: welcome
-    if: github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -25,7 +36,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           body="$(mktemp)"
@@ -65,4 +75,23 @@ jobs:
 
           **Where to ask for help**: comment right here, in Portuguese or English. Please do not close the PR thinking you opened it in the wrong place: a PR from a fork is exactly how contributing works. If you use a coding assistant, ask it for the `deskvoice-contribuir` skill.
           MD
-          gh api --method POST "repos/${REPO}/issues/${PR}/comments" -F "body=@${body}" --jq '.html_url'
+          # PR de fork aberto nas últimas 24 h; a janela evita acolher, no primeiro disparo, PR
+          # antigo que já tem conversa. Fork apagado chega com head.repo nulo e também conta.
+          since="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+          prs="$(gh api --paginate "repos/${REPO}/pulls?state=open&per_page=100" \
+            --jq ".[] | select(.created_at >= \"${since}\") | select(.head.repo.full_name != \"${REPO}\") | .number")"
+          failed=0
+          for pr in ${prs}; do
+            # Filtro no próprio --jq: um `grep -q` sairia cedo, o gh levaria SIGPIPE e o pipefail
+            # leria "sem acolhida", comentando de novo.
+            seen="$(gh api --paginate "repos/${REPO}/issues/${pr}/comments?per_page=100" \
+              --jq '.[] | select(.body | contains("<!-- deskvoice-welcome:v1 -->")) | .id')"
+            [ -n "${seen}" ] && continue
+            # Falha num PR (conversa trancada, 403) não pode deixar os seguintes sem acolhida:
+            # anota, segue, e o passo sai vermelho no fim.
+            if ! gh api --method POST "repos/${REPO}/issues/${pr}/comments" -F "body=@${body}" --jq '.html_url'; then
+              echo "::warning::acolhida falhou no PR #${pr}"
+              failed=1
+            fi
+          done
+          exit "${failed}"

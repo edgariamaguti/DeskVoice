@@ -11,6 +11,7 @@
     "./mcp-oauth": "./src/mcp/oauth.ts",
     "./mcp-schema": "./src/mcp/schema.ts",
     "./mcp-servers": "./src/mcp/servers.ts",
+    "./org-agenda": "./src/connectors/org-agenda.ts",
     "./safe-fetch": "./src/net/safe-fetch.ts",
     "./waha": "./src/connectors/waha.ts",
     "./webhook-events": "./src/connectors/webhook-events.ts",

@@ -40,6 +40,9 @@ export const GET = handle({}, async ({ q }) => {
     keyCheck: readKeyCheck(byKey.get(keyCheckSetting(engine.id))),
     priceCheckedOn: engine.pricing.checkedOn,
     priceSource: engine.pricing.source,
+    // Quanto o motor cobra por minuto, quando a tabela dele tem esse número (nem todo motor tem:
+    // os que cobram por token ficam nulos, e o Playground diz que o custo exato aparece ao encerrar).
+    centsPerMinute: engine.pricing.centsPerMinute ?? null,
     // O pipeline (fatia 5b-1): aparece na lista, desligado e com o motivo, e nunca é o motor de um
     // agente. Os outros motores saem como sempre, sem campo novo.
     ...(engine.assembled === true && { assembled: true, unavailable }),

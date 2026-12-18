@@ -50,6 +50,7 @@ async function allowedForAgent(q: OrgQuery, agentId: string, name: string): Prom
 export function createCallWebhook(deps: ToolDeps = {}) {
   return defineTool({
     name: "call_webhook",
+    effect: "outside",
     description:
       "Chama uma integração que o operador cadastrou (por exemplo, consultar um pedido ou abrir um chamado em outro sistema) e devolve a resposta dela. Use só quando as suas instruções mandarem usar uma integração pelo nome. NÃO use por iniciativa própria nem invente nomes: use só os nomes que as suas instruções trazem. Você nunca informa endereço, só o nome. Se a integração não responder a tempo, não chame de novo: siga o que a resposta da ferramenta disser.",
     inputSchema: z.object({

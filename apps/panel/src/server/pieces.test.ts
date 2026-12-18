@@ -7,4 +7,23 @@ describe("listTools", { timeout: 30_000 }, () => {
     const names = (await listTools()).map((tool) => tool.name).sort();
     expect(names).toEqual(["call_webhook", "create_task", "end_call", "notify_human", "remember_caller_note", "request_approval", "send_dtmf", "send_whatsapp", "stop_recording", "transfer_to_human"]);
   });
+
+  it("com a agenda do CRM ligada na organização, as três de agenda entram para marcar (fatia 1b da issue 330)", async () => {
+    const names = (await listTools(true)).map((tool) => tool.name).sort();
+    expect(names).toEqual([
+      "agenda_horarios_livres",
+      "agenda_marcar",
+      "agenda_remarcar",
+      "call_webhook",
+      "create_task",
+      "end_call",
+      "notify_human",
+      "remember_caller_note",
+      "request_approval",
+      "send_dtmf",
+      "send_whatsapp",
+      "stop_recording",
+      "transfer_to_human",
+    ]);
+  });
 });

@@ -1,5 +1,6 @@
 import type { ApprovalOutcome, Clock, OrgQuery } from "@deskvoice/core";
 import type { ZodType } from "zod";
+import type { AgendaClient } from "./connectors/agenda";
 
 export interface ToolContext {
   organizationId: string;
@@ -10,6 +11,13 @@ export interface ToolContext {
    * a ferramenta fala por `say` e do texto pronto para ler em voz alta (o horário da agenda).
    */
   language: string;
+  /**
+   * `true` nas sessões de playground sem "efeitos reais": as ferramentas que escrevem fora do
+   * sistema (`effect: "outside"`) não agem — o `runTool` devolve que foi anotado e a linha do tempo
+   * marca `withheld`. O WhatsApp de `notifyHumans` também fica segurado. Omitido ou `false`: como
+   * sempre foi.
+   */
+  withholdEffects?: boolean;
   q: OrgQuery;
   clock: Clock;
   telephony: {
@@ -47,6 +55,12 @@ export interface ToolContext {
    * só a cita se ela estiver aqui. Ausente: quem roda a ferramenta não ofereceu nenhuma (um teste, uma rotina).
    */
   offeredTools?: ReadonlySet<string>;
+  /**
+   * A agenda da organização desta ligação (`loadOrgAgenda`), resolvida pela sessão. As ferramentas de
+   * agenda usam esta antes da de `ToolDeps.agenda`, que fica para o teste. Ausente: a organização não
+   * ligou a agenda, ou quem roda a ferramenta não a resolveu (um teste, uma rotina).
+   */
+  agenda?: AgendaClient;
 }
 
 /** Um agente para quem a ligação pode passar, como a sessão o leu do banco. */
@@ -86,6 +100,11 @@ export interface ToolResult {
    */
   outcome?: "unknown";
   /**
+   * `true` na recusa da sessão de playground sem efeitos reais: nada saiu nem foi gravado, e a
+   * linha do tempo mostra que a chamada foi segurada. Só existe nesse caminho.
+   */
+  withheld?: boolean;
+  /**
    * Por que a ferramenta recusou, só para o operador: o `runTool` grava no `tool_result` e tira do que
    * devolve, e o modelo nunca o recebe. `call_webhook` usa para separar o nome que não existe na central
    * (`unknown_name`) do que existe mas está fora da lista do agente (`not_allowed_for_agent`), recusas
@@ -118,6 +137,12 @@ export interface Tool<Input = unknown> {
    */
   available?: boolean;
   /**
+   * `true`: a ferramenta fala com a agenda. Fora do teste, quem a liga é a organização da ligação, e não
+   * o processo: a sessão a oferece quando a organização ligou a agenda (`loadOrgAgenda`), mesmo com
+   * `available: false`, e a tela a deixa marcar nas mesmas condições (fatia 1b da #330).
+   */
+  needsAgenda?: boolean;
+  /**
    * `true`: nenhum agente nasce com ela, nem o de exemplo; só a tem quem a marcar na tela do agente.
    * Para a ferramenta que guarda dado novo sobre quem liga (a nota), que pede uma escolha (registro 0020, 1A).
    */
@@ -140,5 +165,12 @@ export interface Tool<Input = unknown> {
    * devolve `serverMs`, o tempo do servidor, que a linha do tempo mostra.
    */
   server?: string;
+  /**
+   * `"outside"`: a ferramenta escreve fora do sistema (agenda, WhatsApp, webhook, tarefa, aviso à
+   * equipe, pedido de aprovação, transferência a um humano), e é essa a lista que a sessão de
+   * playground sem efeitos reais segura no `runTool`. Omitido: a ferramenta só mexe no estado da
+   * ligação ou lê.
+   */
+  effect?: "outside";
   run(input: Input, ctx: ToolContext): Promise<ToolResult>;
 }

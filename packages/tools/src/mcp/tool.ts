@@ -155,6 +155,9 @@ export function mcpTools(server: RegisteredMcpServer, net: McpNet = {}, tokenSto
         // Toda chamada gasta a vaga, mesmo a que falha: não se sabe o que o servidor fez.
         budget: mcpBudget(server.slug, snapshot.writes),
         server: server.slug,
+        // A que escreve, ou que pede aprovação, age fora da instalação: a sessão sem efeitos reais a
+        // segura antes de chamar o servidor ou de abrir o pedido. A só de leitura continua rodando.
+        ...((snapshot.writes || snapshot.needsApproval) && { effect: "outside" as const }),
         async run(input, ctx) {
           if (snapshot.needsApproval) {
             if (!(await reserveApproval(ctx))) return approvalCapReached(ctx, server.label);

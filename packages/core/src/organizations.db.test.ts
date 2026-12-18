@@ -33,12 +33,13 @@ const administers = (accountId: string): Promise<boolean> => isInstallationAdmin
 
 /** Uma instalação de um cliente só: a fundadora, com dono, administrador e operador. */
 async function singleClient() {
-  const founding = await createOrganization(app, `Fundadora ${randomUUID().slice(0, 6)}`);
+  const foundingName = `Fundadora ${randomUUID().slice(0, 6)}`;
+  const founding = await createOrganization(app, foundingName);
   await withSystem(app, (q) => q.exec("insert into installation_settings (key, value) values ($1, to_jsonb($2::text))", [FOUNDING_ORGANIZATION_KEY, founding]));
   const ownerOne = await member(founding, "owner", "Ana Dona");
   const adminOne = await member(founding, "admin", "Beto Admin");
   const operator = await member(founding, "operator", "Caio Operador");
-  return { founding, ownerOne, adminOne, operator };
+  return { founding, foundingName, ownerOne, adminOne, operator };
 }
 const shownFor = async () => {
   const preview = await previewNewOrganization(app);
@@ -246,7 +247,7 @@ describe("renaming and the first owner's invite", () => {
   });
 
   it("keeps the first-owner invite only while the account that created it administers the installation: the mark taken away", async () => {
-    const { ownerOne, adminOne } = await singleClient();
+    const { foundingName, ownerOne, adminOne } = await singleClient();
     const result = await addOrganization(app, { name: "Cliente", actorAccountId: ownerOne.accountId, shown: await shownFor(), keep: [adminOne.accountId] }, now);
     if (!result.ok) throw new Error(result.reason);
     const invite = await createFirstOwnerInvite(app, ownerOne.accountId, result.organizationId, { email: `a-${randomUUID()}@example.test`, name: "A" }, now);
@@ -257,7 +258,7 @@ describe("renaming and the first owner's invite", () => {
     expect(await findInviteByToken(app, invite.token, now)).toBeNull();
     expect(await acceptInvite(app, invite.token, { account: "new", name: "A", passwordHash: "senha" }, now)).toEqual({ ok: false, reason: "invalid" });
     // A marca de volta devolve o convite: a regra é a de agora, como na tela Equipe.
-    expect(await grantInstallationAdminBy(app, adminOne.accountId, ownerOne.email, now)).toMatchObject({ ok: true });
+    expect(await grantInstallationAdminBy(app, adminOne.accountId, ownerOne.email, foundingName, now)).toMatchObject({ ok: true });
     expect(await acceptInvite(app, invite.token, { account: "new", name: "A", passwordHash: "senha" }, now)).toMatchObject({ ok: true, organizationId: result.organizationId });
   });
 
@@ -362,15 +363,15 @@ describe("renaming and the first owner's invite", () => {
 
 describe("the list of who administers (seção 3.2, regras da lista)", () => {
   it("adds by e-mail and removes, recording both, and never removes the last person", async () => {
-    const { ownerOne, adminOne } = await singleClient();
+    const { foundingName, ownerOne, adminOne } = await singleClient();
     const result = await addOrganization(app, { name: "Cliente", actorAccountId: ownerOne.accountId, shown: await shownFor(), keep: [] }, now);
     if (!result.ok) throw new Error(result.reason);
     expect(await revokeInstallationAdmin(app, ownerOne.accountId, ownerOne.accountId, now)).toEqual({ ok: false, reason: "last_admin" });
     expect(await administers(ownerOne.accountId)).toBe(true);
 
-    expect(await grantInstallationAdminBy(app, ownerOne.accountId, adminOne.email.toUpperCase(), now)).toEqual({ ok: true, accountId: adminOne.accountId });
-    expect(await grantInstallationAdminBy(app, ownerOne.accountId, adminOne.email, now)).toEqual({ ok: false, reason: "already_granted" });
-    expect(await grantInstallationAdminBy(app, ownerOne.accountId, "ninguem@example.test", now)).toEqual({ ok: false, reason: "email_not_found" });
+    expect(await grantInstallationAdminBy(app, ownerOne.accountId, adminOne.email.toUpperCase(), foundingName, now)).toEqual({ ok: true, accountId: adminOne.accountId });
+    expect(await grantInstallationAdminBy(app, ownerOne.accountId, adminOne.email, foundingName, now)).toEqual({ ok: false, reason: "already_granted" });
+    expect(await grantInstallationAdminBy(app, ownerOne.accountId, "ninguem@example.test", foundingName, now)).toEqual({ ok: false, reason: "email_not_found" });
     expect((await listInstallationAdmins(app)).admins.map((a) => a.accountId).sort()).toEqual([ownerOne.accountId, adminOne.accountId].sort());
 
     expect(await revokeInstallationAdmin(app, adminOne.accountId, ownerOne.accountId, now)).toEqual({ ok: true });
@@ -398,7 +399,7 @@ describe("the list of who administers (seção 3.2, regras da lista)", () => {
   });
 
   it("before the list is explicit, lists the founding owner and admin by role, and a removed mark keeps the role's right", async () => {
-    const { ownerOne, adminOne } = await singleClient();
+    const { foundingName, ownerOne, adminOne } = await singleClient();
     const listed = await listInstallationAdmins(app);
     expect(listed.explicit).toBe(false);
     expect(listed.admins).toEqual(
@@ -407,7 +408,7 @@ describe("the list of who administers (seção 3.2, regras da lista)", () => {
         { accountId: adminOne.accountId, email: adminOne.email, name: "Beto Admin", since: null },
       ]),
     );
-    expect(await grantInstallationAdminBy(app, ownerOne.accountId, ownerOne.email, now)).toMatchObject({ ok: true });
+    expect(await grantInstallationAdminBy(app, ownerOne.accountId, ownerOne.email, foundingName, now)).toMatchObject({ ok: true });
     expect(await revokeInstallationAdmin(app, ownerOne.accountId, ownerOne.accountId, now)).toEqual({ ok: true });
     expect(await administers(ownerOne.accountId)).toBe(true);
   });

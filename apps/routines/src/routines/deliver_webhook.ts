@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { MAX_TASK_ATTEMPTS, enqueueTask, recordEvent, storedCallAnalysisSchema, withOrg, type OrgQuery } from "@deskvoice/core";
+import { MAX_TASK_ATTEMPTS, enqueueTask, playgroundForCall, recordEvent, storedCallAnalysisSchema, withOrg, type OrgQuery } from "@deskvoice/core";
 import { SafeFetchTimeoutError, loadAllowedWebhooks, postToWebhook, webhooksWanting, type RegisteredWebhook } from "@deskvoice/tools";
 import { z } from "zod";
 import type { Routine } from "../types";
@@ -45,11 +45,13 @@ export const reportIdempotencyKey = (callId: string, name: string): string => cr
  *
  * Uma vez por ligação e por webhook: a rotina que roda de novo não enfileira outra entrega se já há
  * a tarefa ou o desfecho dela na linha do tempo. A tarefa concluída sai na faxina de 7 dias; o
- * evento fica, e é ele a marca depois disso. Ligação apagada a pedido do titular não sai.
+ * evento fica, e é ele a marca depois disso. Ligação apagada a pedido do titular não sai, nem a
+ * ligação de teste do playground sem efeitos reais (decisão 0024, 1A).
  */
 export async function enqueueCallReports(q: OrgQuery, callId: string, at: Date): Promise<void> {
   const names = await webhooksWanting(q, CALL_REPORT);
   if (names.length === 0) return;
+  if ((await playgroundForCall(q, callId))?.realEffects === false) return;
   const call = await q.one<{ erased: boolean }>("select erased_at is not null as erased from calls where id = $1", [callId]);
   if (!call || call.erased) return;
   for (const name of names) {

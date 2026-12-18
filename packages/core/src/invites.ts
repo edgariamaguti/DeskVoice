@@ -1,4 +1,5 @@
 import { addMembership, administersInstallationSql, createMember, deleteOrphanAccount } from "./accounts";
+import { recordInstallationEvent } from "./installation";
 import { hashToken } from "./password";
 import type { Db } from "./types";
 import { withSystem } from "./with-org";
@@ -103,9 +104,36 @@ const PENDING = `token_hash = $1 and accepted_at is null and revoked_at is null 
 
 /** Desfaz a transação do aceite (e a marca de aceito) e diz por quê: o convite continua valendo. */
 class Refused extends Error {
-  constructor(readonly reason: Exclude<AcceptInviteResult, { ok: true }>["reason"]) {
+  constructor(
+    readonly reason: Exclude<AcceptInviteResult, { ok: true }>["reason"],
+    /** O convite da recusa, quando ela vai para a auditoria depois do rollback. */
+    readonly invite?: { id: string; organizationId: string },
+  ) {
     super(reason);
   }
+}
+
+/** A janela em que a auditoria guarda só uma recusa de senha por convite. */
+const INVITE_REFUSAL_AUDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Grava na auditoria da instalação a recusa de um convite porque a senha da conta que já usa o
+ * e-mail não confere (`invite_existing_account_refused`). Roda numa transação própria, fora da do
+ * aceite, que já foi desfeita: o evento fica mesmo com a recusa. Uma por convite a cada 24 horas,
+ * como `trunk_overlap_many_checks`: a senha errada repetida não enche a auditoria, e quem limita as
+ * tentativas é o limite do login, de quem chama. Leva só a organização e o convite, nunca o e-mail.
+ */
+async function recordExistingAccountRefused(db: Db, invite: { id: string; organizationId: string }, now: Date): Promise<void> {
+  await withSystem(db, async (q) => {
+    // Duas recusas do mesmo convite ao mesmo tempo: a segunda espera e já encontra a primeira.
+    await q.exec("select pg_advisory_xact_lock(hashtextextended('deskvoice:invite_existing_account_refused:' || $1, 0))", [invite.id]);
+    const recent = await q.one(
+      "select 1 from installation_events where kind = 'invite_existing_account_refused' and payload->>'invite_id' = $1 and at > $2 limit 1",
+      [invite.id, new Date(now.getTime() - INVITE_REFUSAL_AUDIT_WINDOW_MS)],
+    );
+    if (recent) return;
+    await recordInstallationEvent(q, now, "invite_existing_account_refused", { organizationId: invite.organizationId, payload: { invite_id: invite.id } });
+  });
 }
 
 /**
@@ -125,13 +153,18 @@ class Refused extends Error {
  *
  * Nos dois casos `last_organization_id` passa a ser a organização do convite: a sessão que nasce
  * do aceite está nela, e o próximo login volta para ela.
+ *
+ * Na auditoria da instalação, sem o e-mail: a conta nova grava `account_created_by_invite`, na
+ * transação do aceite; a senha que não confere com a da conta que já existe grava
+ * `invite_existing_account_refused`, depois do rollback (`recordExistingAccountRefused`). A
+ * resposta é a mesma com ou sem o evento.
  */
 export async function acceptInvite(db: Db, token: string, input: AcceptInviteInput, now: Date): Promise<AcceptInviteResult> {
   let verified: { accountId: string; passwordHash: string } | null = null;
   if (input.account === "existing") {
     const found = await withSystem(db, (q) =>
-      q.one<{ accountId: string | null; passwordHash: string | null }>(
-        `select a.id as "accountId", a.password_hash as "passwordHash"
+      q.one<{ inviteId: string; organizationId: string; accountId: string | null; passwordHash: string | null }>(
+        `select i.id as "inviteId", i.organization_id as "organizationId", a.id as "accountId", a.password_hash as "passwordHash"
            from invites i left join accounts a on a.email = i.email and ${HAS_LINK("a.id")}
           where ${PENDING}`,
         [hashToken(token), now],
@@ -139,7 +172,10 @@ export async function acceptInvite(db: Db, token: string, input: AcceptInviteInp
     );
     if (!found) return { ok: false, reason: "invalid" };
     if (!found.accountId || !found.passwordHash) return { ok: false, reason: "no_account" };
-    if (!(await input.verify(input.password, found.passwordHash))) return { ok: false, reason: "invalid_credentials" };
+    if (!(await input.verify(input.password, found.passwordHash))) {
+      await recordExistingAccountRefused(db, { id: found.inviteId, organizationId: found.organizationId }, now);
+      return { ok: false, reason: "invalid_credentials" };
+    }
     verified = { accountId: found.accountId, passwordHash: found.passwordHash };
   }
 
@@ -163,7 +199,7 @@ export async function acceptInvite(db: Db, token: string, input: AcceptInviteInp
       if (verified) {
         if (!account?.linked) throw new Refused("no_account");
         // Outra conta com o mesmo e-mail, ou a senha trocada desde a conferência: a senha conferida já não vale.
-        if (account.id !== verified.accountId || account.passwordHash !== verified.passwordHash) throw new Refused("invalid_credentials");
+        if (account.id !== verified.accountId || account.passwordHash !== verified.passwordHash) throw new Refused("invalid_credentials", { id: invite.id, organizationId: invite.organizationId });
         if (await q.one("select 1 from users where organization_id = $1 and account_id = $2", [invite.organizationId, account.id])) throw new Refused("already_member");
         accountId = account.id;
         userId = await addMembership(q, { organizationId: invite.organizationId, accountId, name: input.name, role: invite.role });
@@ -175,13 +211,17 @@ export async function acceptInvite(db: Db, token: string, input: AcceptInviteInp
         // Outro aceite criou a conta deste e-mail ao mesmo tempo: agora ela existe, com vínculo.
         if (!member) throw new Refused("existing_account");
         ({ accountId, userId } = member);
+        await recordInstallationEvent(q, now, "account_created_by_invite", { organizationId: invite.organizationId, payload: { account_id: accountId, invite_id: invite.id } });
       }
       await q.exec("update accounts set last_organization_id = $2 where id = $1", [accountId, invite.organizationId]);
       await q.exec("update invites set accepted_user_id = $2 where id = $1", [invite.id, userId]);
       return { ok: true, userId, organizationId: invite.organizationId, accountId };
     });
   } catch (error) {
-    if (error instanceof Refused) return { ok: false, reason: error.reason };
+    if (error instanceof Refused) {
+      if (error.reason === "invalid_credentials" && error.invite) await recordExistingAccountRefused(db, error.invite, now);
+      return { ok: false, reason: error.reason };
+    }
     throw error;
   }
 }
