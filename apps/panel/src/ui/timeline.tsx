@@ -708,6 +708,32 @@ export function Timeline({
           ),
         };
       }
+      case "crm_unanswered_sent": {
+        // A ligação feita que ninguém atendeu, avisada ao CRM (issue 769): o que o CRM fez com o aviso.
+        const key = typeof p.reason === "string" ? p.reason : text(p.outcome);
+        const said = Object.hasOwn(e.crm_unanswered_sent, key) ? e.crm_unanswered_sent[key] : undefined;
+        return { ...base, tone: "ok", icon: CheckCircle, body: <Quiet>{said ? fill(said, { status: String(p.status) }) : key}</Quiet> };
+      }
+      case "crm_unanswered_failed": {
+        const code = text(p.reason);
+        const known = Object.hasOwn(e.crm_unanswered_failed_reasons, code) ? e.crm_unanswered_failed_reasons[code] : undefined;
+        const attempt = { attempt: String(p.attempt) };
+        const final = ["no_contact", "erased", "no_number"].includes(code);
+        const next = final ? null : p.retrying === true ? fill(e.crm_unanswered_failed_retrying, attempt) : fill(e.crm_unanswered_failed_gave_up, attempt);
+        return {
+          ...base,
+          tone: "fail",
+          icon: XCircle,
+          body: (
+            <Card tone="fail" title={e.crm_unanswered_failed}>
+              <p className="text-muted">{known ? fill(known, { status: String(p.status) }) : code}</p>
+              {next ? <p className="text-[0.87rem] text-muted">{next}</p> : null}
+            </Card>
+          ),
+        };
+      }
+      case "crm_unanswered_skipped":
+        return { ...base, tone: "neutral", icon: MinusCircle, body: <Quiet>{e.crm_unanswered_skipped}</Quiet> };
       case "crm_note_skipped":
         // O conector deixou de ser o do CRM: a opção vale como desligada. Não é falha.
         return { ...base, tone: "neutral", icon: MinusCircle, body: <Quiet>{e.crm_note_skipped}</Quiet> };

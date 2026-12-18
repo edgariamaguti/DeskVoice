@@ -93,6 +93,11 @@ export const CALL_EVENT_KINDS = [
   "crm_note_failed",
   // O conector deixou de ser o `deskcomm` com o CRM: a opção vale como desligada, e nada foi enviado.
   "crm_note_skipped",
+  // A ligação feita que ninguém atendeu, avisada ao CRM (issue 769).
+  "crm_unanswered_sent",
+  "crm_unanswered_failed",
+  // O conector deixou de ser o do CRM entre a fila e o envio: nada foi enviado.
+  "crm_unanswered_skipped",
   "transcriber_failed",
   // Uma peça do motor pipeline (R5) falhou sem encerrar a ligação: o cérebro num pedido, ou o aviso da transcrição.
   "pipeline_turn_failed",
