@@ -3,6 +3,16 @@
 O que muda em cada versão do DeskVoice, na voz de quem opera a instalação.
 Este arquivo é montado a partir de `.changes/`; não edite à mão.
 
+## [0.67.0] - 2026-12-17
+
+### Adicionado
+
+- **A tela de Saúde avisa quando o token do CRM não abre** Nova linha em Saúde do sistema, "Agenda do DeskcommCRM", só para a organização que gravou o endereço do CRM. Ela diz se o token gravado abre com a chave desta instalação. Quando não abre, a ligação segue sem as ferramentas de agenda (regra 4 da decisão 0023), e até aqui ninguém via isso: quem marcou as ferramentas na aba do agente achava que o agente estava marcando na agenda. A linha fica em atenção e diz o que fazer, colar o token de novo em Configurações → WhatsApp → Avançado. A conferência abre o token como a ligação abre, sem ir à rede, e o token não aparece na resposta. Crédito: @edgariamaguti.
+
+### Alterado
+
+- **A auditoria da instalação registra a conta criada por convite e a recusa de convite por senha errada** A auditoria da instalação (Administrar a instalação → Auditoria) passa a registrar a conta criada ao aceitar um convite e a recusa de um convite por senha errada da conta que já usa aquele e-mail. Os dois registros levam a organização do convite e nunca o e-mail; a recusa aparece no máximo uma vez por convite a cada 24 horas. O aceite do convite continua igual. Crédito: @melgarafael.
+
 ## [0.66.1] - 2026-12-17
 
 ### Alterado

@@ -163,7 +163,7 @@ const installation = {
     more: "Ver mais antigos",
     system: "a instalação",
     gone: "organização excluída",
-    /** `{who}` é o e-mail de quem fez; `{org}`, a organização; `{subject}`, a conta que recebeu ou perdeu a marca; `{orgId}`, o começo do id da organização que já foi apagada. */
+    /** `{who}` é o e-mail de quem fez; `{org}`, a organização; `{subject}`, a conta que recebeu ou perdeu a marca, ou a que o convite criou; `{orgId}`, o começo do id da organização que já foi apagada. */
     kinds: {
       installation_admin_granted: "{who} pôs {subject} na administração da instalação.",
       installation_admin_revoked: "{who} tirou {subject} da administração da instalação.",
@@ -182,6 +182,8 @@ const installation = {
       trunk_overlap_refused: "{who} tentou salvar em {org} uma linha cuja faixa cruza a de outra organização. A tela pediu confirmação.",
       trunk_overlap_confirmed: "{who} salvou em {org}, depois do aviso, uma linha cuja faixa cruza a de outra organização. As linhas por IP das duas param de receber chamadas.",
       trunk_overlap_many_checks: "{who} conferiu faixas de linha em {org} mais de 20 vezes no dia.",
+      account_created_by_invite: "A conta {subject} foi criada ao aceitar um convite de {org}.",
+      invite_existing_account_refused: "Um convite de {org} foi recusado: a senha da conta que já usa aquele e-mail não confere.",
     },
     sources: {
       command: "pelo comando de dentro do servidor",

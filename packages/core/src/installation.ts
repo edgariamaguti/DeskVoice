@@ -30,6 +30,8 @@ export const INSTALLATION_EVENT_KINDS = [
   "trunk_overlap_refused",
   "trunk_overlap_confirmed",
   "trunk_overlap_many_checks",
+  "account_created_by_invite",
+  "invite_existing_account_refused",
 ] as const;
 export type InstallationEventKind = (typeof INSTALLATION_EVENT_KINDS)[number];
 
@@ -148,7 +150,7 @@ export interface InstallationEventView {
   organizationId: string | null;
   /** O nome de agora da organização, ou `null` se ela não existe mais. */
   organizationName: string | null;
-  /** O e-mail da conta que recebeu ou perdeu a marca (`payload.account_id`), se ela ainda existe. */
+  /** O e-mail da conta que recebeu ou perdeu a marca, ou da que o convite criou (`payload.account_id`), se ela ainda existe. */
   subjectEmail: string | null;
   payload: Record<string, unknown>;
 }

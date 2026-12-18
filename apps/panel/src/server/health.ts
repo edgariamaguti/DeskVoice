@@ -15,7 +15,7 @@ import type { WhatsAppCallsView } from "./whatsapp-calls";
  * isso é uma lista escrita aqui, e não descoberta por pasta. Linha nova é peça nova do sistema
  * (contêiner, ligação), que já pede mudança no Compose e no `install/healthcheck.sh`.
  */
-export const HEALTH_ORDER = ["panel", "database", "voice", "telephony", "routines", "agent", "trunk", "engine", "whatsapp", "whatsapp_calls"] as const;
+export const HEALTH_ORDER = ["panel", "database", "voice", "telephony", "routines", "agent", "trunk", "engine", "whatsapp", "whatsapp_calls", "crm_agenda"] as const;
 export type HealthId = (typeof HEALTH_ORDER)[number];
 export type HealthStatus = "ok" | "warn" | "fail";
 type Params = Record<string, string | number>;
@@ -227,6 +227,16 @@ export function whatsappCallsLine(
 }
 
 /** As linhas na ordem de depuração e o pior estado entre elas. Linha ausente (sem sessão) fica de fora. */
+/**
+ * A agenda do DeskcommCRM da organização (fatia 1b da issue 330, decisão 0023). Só aparece para quem
+ * gravou o endereço do CRM. `unreadable`: o token gravado não abre com a chave desta instalação, e a
+ * ligação segue sem as ferramentas de agenda, como a regra 4 da 0023 manda. Sem esta linha, quem
+ * marcou as ferramentas na tela não tem como saber que elas não vão para a ligação.
+ */
+export function crmAgendaLine(state: "ready" | "unreadable"): HealthCheck {
+  return state === "ready" ? ok("crm_agenda_ready") : warn("crm_agenda_unreadable");
+}
+
 export function healthReport(lines: Partial<Record<HealthId, HealthCheck>>): { worst: HealthStatus; checks: HealthLine[] } {
   const checks = HEALTH_ORDER.flatMap((id) => {
     const line = lines[id];

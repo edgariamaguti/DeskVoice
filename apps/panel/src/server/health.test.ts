@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import en from "../i18n/en/health";
 import es from "../i18n/es/health";
 import ptBR from "../i18n/pt-BR/health";
-import { agentLine, anonymousEngineLine, databaseLine, engineLine, healthReport, routinesLine, telephonyLine, trunkLine, voiceLine, whatsappCallsLine, whatsappLine, type EngineKeys, type HealthCheck, type RefusedTrunk } from "./health";
+import { agentLine, anonymousEngineLine, crmAgendaLine, databaseLine, engineLine, healthReport, routinesLine, telephonyLine, trunkLine, voiceLine, whatsappCallsLine, whatsappLine, type EngineKeys, type HealthCheck, type RefusedTrunk } from "./health";
 import type { KeyCheckView } from "./engine-key";
 import type { VoiceHealth } from "./voice";
 import type { WhatsAppView } from "./whatsapp";
@@ -256,5 +256,14 @@ describe("the report", () => {
       expect(line.action).not.toBeNull();
       for (const t of [ptBR, en, es]) expect(t.actions[line.action ?? "needs_voice"].length).toBeGreaterThan(10);
     }
+  });
+});
+
+describe("CRM schedule line (slice 1b of issue 330, decision 0023)", () => {
+  it("a readable token is ok; one that does not open is a warning with a step to fix it", () => {
+    expect(brief(crmAgendaLine("ready"))).toBe("ok crm_agenda_ready");
+    const unreadable = crmAgendaLine("unreadable");
+    expect(brief(unreadable)).toBe("warn crm_agenda_unreadable");
+    expect(unreadable.action).toBe("crm_agenda_unreadable");
   });
 });

@@ -11,6 +11,7 @@ describe("listTools", { timeout: 30_000 }, () => {
   it("com a agenda do CRM ligada na organização, as quatro de agenda entram para marcar (fatia 1b da issue 330)", async () => {
     const names = (await listTools(true)).map((tool) => tool.name).sort();
     expect(names).toEqual([
+      "agenda_compromissos",
       "agenda_horarios_livres",
       "agenda_marcar",
       "agenda_marcar_pedido",

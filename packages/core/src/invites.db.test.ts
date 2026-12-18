@@ -353,7 +353,8 @@ describe("the orphan account: removing a member whose account cleanup failed (fa
       { kind: "installation_admin_granted", source: "command", organization_id: orgB },
       { kind: "installation_admin_revoked", source: "orphan_on_invite", organization_id: orgA },
     ]);
-    expect(await installationEvents(result.accountId)).toEqual([]);
+    // A conta nova só tem o registro de que nasceu do convite: a marca da órfã nunca passa para ela.
+    expect(await installationEvents(result.accountId)).toEqual([{ kind: "account_created_by_invite", source: null, organization_id: orgA }]);
   });
 
   it("an orphan without the mark goes quietly, and the cleanup that runs later finds nothing to do", async () => {

@@ -1,7 +1,8 @@
 import { queueHealth, withOrg, withSystem, type OrgQuery } from "@deskvoice/core";
+import { hasOrgAgenda, loadOrgAgenda } from "@deskvoice/tools/org-agenda";
 import { ApiError, SESSION_COOKIE, findSession, handlePublic, readCookie, type Session } from "../../../../../server/context";
 import { readEngineKeys } from "../../../../../server/engine-key";
-import { agentLine, anonymousEngineLine, databaseLine, engineLine, healthReport, panelLine, routinesLine, telephonyLine, trunkLine, voiceLine, whatsappCallsLine, whatsappLine, type EngineKeys, type HealthCheck, type HealthId, type RefusedTrunk } from "../../../../../server/health";
+import { agentLine, anonymousEngineLine, crmAgendaLine, databaseLine, engineLine, healthReport, panelLine, routinesLine, telephonyLine, trunkLine, voiceLine, whatsappCallsLine, whatsappLine, type EngineKeys, type HealthCheck, type HealthId, type RefusedTrunk } from "../../../../../server/health";
 import { organizationTrunks, voiceHealthSchema, voiceRequest, type VoiceHealth } from "../../../../../server/voice";
 import { observe, type WhatsAppView } from "../../../../../server/whatsapp";
 import { observeCalls, type WhatsAppCallsView } from "../../../../../server/whatsapp-calls";
@@ -118,6 +119,16 @@ export const GET = handlePublic({}, async ({ request, deps }) => {
         )
       : null;
     lines.whatsapp_calls = whatsappCallsLine(calls, lastCall?.at ?? null, lastAnswered ?? null);
+    // A agenda do CRM só tem linha para quem gravou o endereço dele. Abrir o token é a mesma leitura
+    // que a ligação faz: nada vai à rede, e o token não sai daqui.
+    if (await org(hasOrgAgenda)) {
+      try {
+        await org((q) => loadOrgAgenda(q, deps.secretKey, { clock: deps.clock }));
+        lines.crm_agenda = crmAgendaLine("ready");
+      } catch {
+        lines.crm_agenda = crmAgendaLine("unreadable");
+      }
+    }
   } else if (!database && token) {
     // Sem banco não se confere a sessão: para a tela, as linhas da organização dizem por que faltam.
     lines.agent = agentLine(null, now);

@@ -182,6 +182,8 @@ const installation: InstallationDictionary = {
       trunk_overlap_refused: "{who} tried to save in {org} a line whose range overlaps that of another organization. The screen asked for confirmation.",
       trunk_overlap_confirmed: "{who} saved in {org}, after the warning, a line whose range overlaps that of another organization. The lines recognized by IP of both stop receiving calls.",
       trunk_overlap_many_checks: "{who} checked line ranges in {org} more than 20 times in one day.",
+      account_created_by_invite: "The account {subject} was created by accepting an invite from {org}.",
+      invite_existing_account_refused: "An invite from {org} was refused: the password of the account that already uses that e-mail does not match.",
     },
     sources: {
       command: "through the command on the server",

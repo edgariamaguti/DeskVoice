@@ -14,6 +14,8 @@ import {
   type RescheduleRequest,
   type BookAtRequest,
   type BookAtResult,
+  type AgendaUpcoming,
+  type UpcomingRequest,
 } from "./agenda";
 
 /**
@@ -22,7 +24,7 @@ import {
  *
  * Fala com seis ferramentas do `/api/mcp` (`crm_list_event_types`, `crm_find_free_slots`,
  * `crm_search_contacts`, `crm_book_appointment`, `crm_find_and_book_appointment`,
- * `crm_reschedule_appointment`) e com uma rota REST,
+ * `crm_reschedule_appointment`, `crm_list_appointments`) e com uma rota REST,
  * `POST /api/v1/conversations/open-with-contact`, só para criar o contato de um número novo. Toda
  * resposta passa por Zod e é traduzida: o campo `mensagem` do CRM, escrito para o modelo de lá, não
  * sai daqui.
@@ -118,6 +120,29 @@ const notFreeShape = z.looseObject({
 
 /** A marcação de `crm_find_and_book_appointment` traz o aviso de agenda externa nunca lida. */
 const bookedAtShape = bookedShape.extend({ agenda_externa_nunca_lida: z.boolean().optional() });
+
+/** As situações em que o compromisso ainda vai acontecer. `cancelled`, `completed` e `no_show` ficam de fora. */
+const STILL_ON = new Set(["pending", "confirmed"]);
+/**
+ * Até onde a busca dos compromissos olha. O CRM aceita até 62 dias por consulta; 60 deixa margem para
+ * o relógio dos dois lados não concordar no segundo.
+ */
+const UPCOMING_DAYS = 60;
+/** Quantos compromissos vêm, no máximo. Ao telefone ninguém lê mais que isso. */
+const MAX_UPCOMING = 10;
+
+const upcomingShape = z.looseObject({
+  compromissos: z.array(
+    z.looseObject({
+      id: z.uuid(),
+      inicio: z.iso.datetime({ offset: true }),
+      fim: z.iso.datetime({ offset: true }),
+      fuso: z.string().min(1),
+      situacao: z.string(),
+    }),
+  ),
+  proximo: z.string().nullable().optional(),
+});
 
 const openedShape = z.looseObject({ data: z.looseObject({ contact_id: z.uuid() }) });
 
@@ -223,6 +248,11 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
    * normalizado. Um contato: esse. Nenhum: cria pelo `open-with-contact`. Mais de um: recusa.
    */
   async function contactOf(deadline: number, callerE164: string): Promise<string> {
+    return (await existingContactOf(deadline, callerE164)) ?? createContact(deadline, callerE164);
+  }
+
+  /** O contato que já existe com o número de quem ligou, ou `null`. Nunca cria. */
+  async function existingContactOf(deadline: number, callerE164: string): Promise<string | null> {
     const matches = new Set<string>();
     let cursor: string | undefined;
     for (let page = 1; ; page += 1) {
@@ -240,8 +270,7 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
       cursor = next;
     }
     const [only] = matches;
-    if (only !== undefined) return only;
-    return createContact(deadline, callerE164);
+    return only ?? null;
   }
 
   async function createContact(deadline: number, callerE164: string): Promise<string> {
@@ -370,6 +399,35 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
         const appointment = parsed.data.compromisso;
         const startsAt = "starts_at" in appointment && typeof appointment.starts_at === "string" ? appointment.starts_at : request.startsAt;
         return { id: appointment.id, startsAt, awaitingConfirmation: provisionalByCall.get(request.callId) === true };
+      });
+    },
+
+    async upcoming(request: UpcomingRequest): Promise<AgendaUpcoming> {
+      const deadline = startOperation();
+      return guard(false, async () => {
+        // Número que a agenda não conhece: não tem compromisso. Uma leitura nunca cria contato.
+        const contactId = await existingContactOf(deadline, request.callerE164);
+        if (contactId === null) return { appointments: [], hasMore: false };
+        const now = deps.clock.now().getTime();
+        const payload = await call(deadline, "crm_list_appointments", {
+          contact_id: contactId,
+          de: new Date(now).toISOString(),
+          ate: new Date(now + UPCOMING_DAYS * DAY_MS).toISOString(),
+          limite: MAX_UPCOMING,
+        });
+        const parsed = upcomingShape.safeParse(payload);
+        // A recusa do CRM vem como lista vazia com `motivo`: não é "não tem compromisso".
+        if (!parsed.success || refusalShape.safeParse(payload).success) throw refusalOf("crm_list_appointments", payload, false);
+        const appointments = parsed.data.compromissos
+          .filter((appointment) => STILL_ON.has(appointment.situacao))
+          .map((appointment) => ({
+            id: appointment.id,
+            startsAt: appointment.inicio,
+            endsAt: appointment.fim,
+            timezone: appointment.fuso,
+            awaitingConfirmation: appointment.situacao === "pending",
+          }));
+        return { appointments, hasMore: parsed.data.proximo !== null && parsed.data.proximo !== undefined };
       });
     },
   };

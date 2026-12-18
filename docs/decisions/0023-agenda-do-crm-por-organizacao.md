@@ -60,7 +60,8 @@ organizações, o que a 0022 proíbe.
   envio de mensagem já faz.
 - **Uma ferramenta marcada pode sumir depois.** Se a organização tirar o `crmUrl`, as de agenda
   marcadas no agente deixam de ir ao motor, como acontece hoje com uma ferramenta MCP desmarcada.
-- **O token que não abre só aparece no log.** A tela lista as ferramentas de agenda pelo `crmUrl`,
+- **O token que não abre não aparece na ligação.** A tela lista as ferramentas de agenda pelo `crmUrl`,
   sem decifrar o token. Num conector com `crmUrl` e um token que não se decifra, a tela oferece as
-  três para marcar, e a ligação segue sem elas. Hoje o único sinal disso é a linha de erro no log de
-  cada ligação. Uma linha na tela Saúde é a fatia seguinte.
+  três para marcar, e a ligação segue sem elas, com uma linha de erro no log de cada ligação. A tela
+  Saúde do sistema mostra isso na linha "Agenda do DeskcommCRM", que aparece só para a organização com
+  o endereço do CRM gravado e avisa quando o token não abre com a chave da instalação.

@@ -45,6 +45,16 @@ const MARCADO = {
   aguarda_confirmacao: false,
 };
 
+/** A lista do CRM (`crm_list_appointments`): um marcado, um à espera da equipe e um desmarcado. */
+const COMPROMISSOS = {
+  compromissos: [
+    { id: COMPROMISSO, titulo: "Consulta", inicio: "2026-11-19T17:00:00+00:00", fim: "2026-11-19T18:00:00+00:00", fuso: "America/Sao_Paulo", quando: "Qui 19/11 às 14:00", situacao: "confirmed" },
+    { id: "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c66", titulo: "Consulta", inicio: "2026-11-24T12:00:00+00:00", fim: "2026-11-24T13:00:00+00:00", fuso: "America/Sao_Paulo", quando: "Ter 24/11 às 09:00", situacao: "pending" },
+    { id: "2c3d4e5f-6071-4b8c-9d0e-1f2a3b4c5d77", titulo: "Consulta", inicio: "2026-11-26T12:00:00+00:00", fim: "2026-11-26T13:00:00+00:00", fuso: "America/Sao_Paulo", quando: "Qui 26/11 às 09:00", situacao: "cancelled" },
+  ],
+  proximo: null,
+};
+
 const contato = (id: string, phone: string | null) => ({ id, name: "Fulano", phone, email: null, tags: [], is_blocked: false, is_anonymized: false });
 
 interface CrmFalsoOptions {
@@ -67,6 +77,7 @@ function crmFalso(options: CrmFalsoOptions = {}) {
     crm_book_appointment: () => MARCADO,
     crm_reschedule_appointment: () => ({ remarcado: true, compromisso: { ...MARCADO.compromisso, starts_at: "2026-11-20T17:00:00+00:00" } }),
     crm_find_and_book_appointment: () => ({ ...MARCADO, inicio: "2026-11-19T17:00:00.000Z", dia: "2026-11-19", quando: "Qui 19/11 às 14:00", agenda_externa_nunca_lida: false }),
+    crm_list_appointments: () => COMPROMISSOS,
     ...options.tools,
   };
   const mcp = fakeMcp({
@@ -460,6 +471,48 @@ describe("cliente da agenda do DeskcommCRM", () => {
       ["resposta fora da forma", { tools: { crm_find_and_book_appointment: () => ({ marcado: true }) } }, "uncertain"],
     ])("%s: rejeita", async (_label, options, kind, refusal) => {
       await rejeita(cliente(crmFalso(options), { timeoutSeconds: 0.2 }).bookAt(PEDIDO), kind, refusal);
+    });
+  });
+
+  describe("compromissos de quem está na linha", () => {
+    const CONSULTAR = { callerE164: QUEM_LIGOU, callId: "call-1" };
+
+    it("acha o contato, lê a agenda dele do agora em diante e deixa de fora o desmarcado", async () => {
+      const crm = crmFalso();
+
+      const lista = await cliente(crm).upcoming(CONSULTAR);
+
+      expect(lista).toEqual({
+        appointments: [
+          { id: COMPROMISSO, startsAt: "2026-11-19T17:00:00+00:00", endsAt: "2026-11-19T18:00:00+00:00", timezone: "America/Sao_Paulo", awaitingConfirmation: false },
+          { id: "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c66", startsAt: "2026-11-24T12:00:00+00:00", endsAt: "2026-11-24T13:00:00+00:00", timezone: "America/Sao_Paulo", awaitingConfirmation: true },
+        ],
+        hasMore: false,
+      });
+      const listagem = crm.chamadas().find((chamada) => chamada.tool === "crm_list_appointments");
+      expect(listagem?.args).toEqual({ contact_id: CONTATO, de: "2026-11-17T15:00:00.000Z", ate: "2027-01-16T15:00:00.000Z", limite: 10 });
+    });
+
+    it("número que a agenda não conhece: lista vazia, e nenhum contato é criado", async () => {
+      const crm = crmFalso({ tools: { crm_search_contacts: () => ({ contacts: [], cursor: null, has_more: false }) } });
+
+      expect(await cliente(crm).upcoming(CONSULTAR)).toEqual({ appointments: [], hasMore: false });
+      expect(crm.aberturas).toEqual([]);
+      expect(crm.chamadas().map((chamada) => chamada.tool)).toEqual(["crm_search_contacts"]);
+    });
+
+    it("mais compromissos do que vieram: hasMore", async () => {
+      const crm = crmFalso({ tools: { crm_list_appointments: () => ({ ...COMPROMISSOS, proximo: "cursor-2" }) } });
+
+      expect((await cliente(crm).upcoming(CONSULTAR)).hasMore).toBe(true);
+    });
+
+    it.each<[string, Partial<CrmFalsoOptions>, AgendaErrorKind, AgendaRefusal?]>([
+      ["recusa do CRM vem como lista vazia com motivo, e não é \"sem compromisso\"", { tools: { crm_list_appointments: () => ({ compromissos: [], motivo: "erro_interno", mensagem: "x" }) } }, "refused", "other"],
+      ["mais de um contato com o número", { tools: { crm_search_contacts: () => ({ contacts: [contato(CONTATO, QUEM_LIGOU), contato(OUTRO_CONTATO, QUEM_LIGOU)], cursor: null, has_more: false }) } }, "refused", "ambiguous_contact"],
+      ["resposta fora da forma", { tools: { crm_list_appointments: () => ({ lista: [] }) } }, "unavailable"],
+    ])("%s: rejeita", async (_label, options, kind, refusal) => {
+      await rejeita(cliente(crmFalso(options)).upcoming(CONSULTAR), kind, refusal);
     });
   });
 
