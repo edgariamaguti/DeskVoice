@@ -63,7 +63,7 @@ describe("login", () => {
     expect(result.text).not.toContain(token);
 
     const sessions = await call(me, { cookie: `dv_session=${token}` });
-    expect(sessions.data).toEqual({ name: "Test owner", email: user.email, role: "owner", phone: null, whatsapp: null, organizationName: "auth", organizationLanguage: null });
+    expect(sessions.data).toEqual({ name: "Test owner", email: user.email, role: "owner", phone: null, whatsapp: null, organizationId: expect.any(String) as string, organizationName: "auth", organizationLanguage: null });
     expect(hashToken(token)).not.toBe(token);
   });
 

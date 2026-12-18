@@ -1,6 +1,8 @@
 import {
   type OrgQuery,
   CRM_CALL_NOTE_SETTING,
+  CRM_CALL_REQUEST_SETTING,
+  CRM_CONSENT_FIELD_MAX,
   DEFAULT_INBOUND_LIMIT,
   DEFAULT_VOICEMAIL_MAX_SECONDS,
   INBOUND_LIMIT_SETTING,
@@ -279,6 +281,37 @@ const crmCallNote: Setting = {
   },
 };
 
+// O pedido de ligação pelo CRM (#330): o agente que liga, o campo do negócio que traz a autorização
+// e o segredo da assinatura da ação "chamar webhook" do CRM. O segredo é pedido na primeira gravação
+// e depois só quando se quer trocar; nunca volta na leitura. Apagar (valor nulo) desliga a entrada.
+const crmCallRequestInput = z.object({
+  agentId: z.uuid(),
+  consentField: z.string().trim().min(1).max(CRM_CONSENT_FIELD_MAX),
+  secret: z.string().trim().min(16).max(200).optional(),
+});
+export const storedCrmCallRequest = z.object({ agentId: z.uuid(), consentField: z.string().min(1), secretEnc: z.string().min(1) });
+const crmCallRequest: Setting = {
+  ...setting<z.infer<typeof crmCallRequestInput>>({
+    schema: crmCallRequestInput,
+    secret: true,
+    store(value, key, previous) {
+      const secretEnc = value.secret ? encryptSecret(value.secret, key) : storedCrmCallRequest.safeParse(previous).data?.secretEnc;
+      if (secretEnc === undefined) throw new ApiError(400, "secret_required", "Enter the secret that the CRM rule signs with.");
+      return { agentId: value.agentId, consentField: value.consentField, secretEnc };
+    },
+    view(stored) {
+      const parsed = storedCrmCallRequest.safeParse(stored);
+      return parsed.success ? { agentId: parsed.data.agentId, consentField: parsed.data.consentField, secret: CONFIGURED } : null;
+    },
+  }),
+  async check(input, q) {
+    const parsed = crmCallRequestInput.safeParse(input);
+    if (!parsed.success) return;
+    const agent = await q.one<{ id: string }>("select id from agents where id = $1", [parsed.data.agentId]);
+    if (!agent) throw new ApiError(400, "agent_not_found", "This agent does not exist in this organization.");
+  },
+};
+
 /** A definição da chave, ou `undefined` se a chave não for conhecida. Não existe configuração livre. */
 export async function settingDefinition(key: string): Promise<Setting | undefined> {
   const engines = await listEngines();
@@ -292,6 +325,7 @@ export async function settingDefinition(key: string): Promise<Setting | undefine
     "whatsapp.notify_owner_on_call_end": plain(z.boolean()),
     "webhooks.allowed": { ...webhooks, saved: dropRemovedWebhooks },
     [CRM_CALL_NOTE_SETTING]: crmCallNote,
+    [CRM_CALL_REQUEST_SETTING]: crmCallRequest,
     // O que vale quando ninguém responde a um pedido de aprovação. Ausente vale `denied`: é escolha
     // do operador, não do modelo de IA.
     "approvals.default_on_timeout": plain(z.enum(["denied", "approved"])),

@@ -40,6 +40,7 @@ export const SUPPORT_SESSION_ROUTES: SupportSessionRoute[] = [
   forbid("auth/switch", "POST", "leva a sessão para outra organização; a saída da sessão de suporte é `auth/support/end`"),
   allow("auth/support/end", "POST", "encerra o acesso de suporte da própria sessão e a leva de volta à organização da conta"),
   allow("auth/login", "POST", "rota sem sessão: o login só escolhe vínculo `member`"),
+  allow("crm/call-requests/[organizationId]", "POST", "rota sem sessão: a automação do CRM entra pela assinatura do segredo da organização, nunca por sessão"),
   allow("auth/logout", "POST", "encerra a própria sessão, não cria nada"),
 
   // A área da instalação age pela conta, não pelo vínculo de suporte. `handleInstallation` recusa a

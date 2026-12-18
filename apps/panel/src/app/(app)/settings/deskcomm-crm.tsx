@@ -12,6 +12,7 @@ import { ActionStatus, useAction } from "../../../ui/errors";
 import { formatPhone } from "../../../ui/format";
 import { Button, Field, Notice, Select, Switch } from "../../../ui/kit";
 import type { Setting } from "../../../ui/types";
+import { CrmCallRequest } from "./crm-call-request";
 import { put } from "./setting-api";
 
 type Port = "ok" | "refused" | "unreachable" | "unexpected";
@@ -142,6 +143,7 @@ export function DeskcommCrm({ saved, canConfigure, onSaved }: { saved: SavedCrm;
           <ActionStatus action={saveNote} />
         </div>
       </div>
+      <CrmCallRequest canConfigure={canConfigure} />
     </div>
   );
 }

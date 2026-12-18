@@ -12,6 +12,8 @@ export interface Me {
   role: Role;
   phone?: string | null;
   whatsapp?: string | null;
+  /** O id da organização: a tela do pedido de ligação pelo CRM monta com ele o endereço da entrada. */
+  organizationId?: string;
   /** O nome da organização; a tela do agente o mostra no texto padrão da mensagem para quem ligou. */
   organizationName?: string;
   /** O idioma da organização (`organizations.language`): o que o agente novo e o menu novo propõem. Nulo: pt-BR. */

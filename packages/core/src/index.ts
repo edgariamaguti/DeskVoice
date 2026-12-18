@@ -23,6 +23,7 @@ export * from "./invites";
 export * from "./ivr";
 export * from "./limits";
 export * from "./crm-call-note";
+export * from "./crm-call-request";
 export * from "./organization-defaults";
 export * from "./migrate";
 export * from "./organizations";
