@@ -15,6 +15,7 @@ import { ActionStatus, ReadOnlyNotice, useAction, useErrorText } from "../../../
 import { formatDateTime, formatPhone } from "../../../ui/format";
 import { Badge, Button, Field, Notice, PageHeader, Panel, Select, Skeleton, TextArea, TextInput, type Tone } from "../../../ui/kit";
 import { useCanConfigure } from "../../../ui/me";
+import { EMPTY_NEW_NUMBER, newNumberBody, type NewNumberDraft } from "../../../ui/new-number";
 import { allowedView, refusedView, seenView, trunkFailure } from "../../../ui/trunk-status";
 import type { Agent, IvrMenu, PhoneNumber, Setting, Trunk } from "../../../ui/types";
 import { WhatsAppCallsPanel } from "../settings/whatsapp-calls-panel";
@@ -445,7 +446,7 @@ export default function LinePage() {
   const publicIp = useApi<Setting<string>>("/settings/network.public_ip");
   const [adding, setAdding] = useState(false);
   const [ip, setIp] = useState("");
-  const [newNumber, setNewNumber] = useState({ number: "", trunkId: "", agentId: "" });
+  const [newNumber, setNewNumber] = useState<NewNumberDraft>(EMPTY_NEW_NUMBER);
   const saveIp = useAction();
   const addNumber = useAction();
   useEffect(() => setIp(publicIp.data?.value ?? ""), [publicIp.data]);
@@ -523,13 +524,13 @@ export default function LinePage() {
 
           {canConfigure && list.length > 0 ? (
             <form
-              className="grid items-end gap-4 border-t border-line pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]"
+              className="grid items-end gap-4 border-t border-line pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]"
               onSubmit={(event) => {
                 event.preventDefault();
                 void addNumber
-                  .run(() => api("/phone-numbers", { body: { number: newNumber.number, trunkId, agentId: newNumber.agentId || null } }))
+                  .run(() => api("/phone-numbers", { body: newNumberBody(newNumber, trunkId) }))
                   .then((ok) => {
-                    if (ok) setNewNumber({ number: "", trunkId: "", agentId: "" });
+                    if (ok) setNewNumber(EMPTY_NEW_NUMBER);
                     numbers.reload();
                   });
               }}
@@ -550,6 +551,9 @@ export default function LinePage() {
                 <Select value={newNumber.agentId} onChange={(event) => setNewNumber({ ...newNumber, agentId: event.target.value })}>
                   {agentOptions}
                 </Select>
+              </Field>
+              <Field label={t.source} hint={t.sourceHint}>
+                <TextInput value={newNumber.sourceLabel} maxLength={60} onChange={(event) => setNewNumber({ ...newNumber, sourceLabel: event.target.value })} />
               </Field>
               <Button type="submit" busy={addNumber.busy}>
                 {t.addNumber}
