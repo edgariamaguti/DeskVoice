@@ -92,7 +92,17 @@ export function organizationFactories(nextAccount: () => string): Record<string,
     do_not_call: (organization_id) => ({ organization_id, e164: `+55${Math.floor(1e10 + Math.random() * 9e10)}` }),
     usage_ledger: (organization_id, p) => ({ organization_id, call_id: p.calls?.id, engine: "simulated", at }),
     // O pedido de ligação pelo CRM (#330): uma entrega do CRM e a ligação que ela gerou.
-    crm_call_requests: (organization_id, p) => ({ organization_id, delivery_id: unique("delivery"), call_id: p.calls?.id, created_at: at }),
+    crm_call_requests: (organization_id, p) => ({
+      organization_id,
+      delivery_id: unique("delivery"),
+      idempotency_key: unique("idempotency"),
+      consent_field: "sms_consent",
+      consent_value: "true",
+      consent_version_field: "consent_text_version",
+      consent_version: "v3",
+      call_id: p.calls?.id,
+      created_at: at,
+    }),
     // O Playground de ligação (#771): o cenário, e a sessão que aponta para agente, cenário e chamada.
     playground_scenarios: (organization_id) => ({ organization_id, slug: unique("scenario"), name: "Cenário", created_at: at, updated_at: at }),
     playground_sessions: (organization_id, p) => ({
