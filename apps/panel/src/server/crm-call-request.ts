@@ -20,8 +20,9 @@ import { callIdSchema, voiceRequest } from "./voice";
  *   `crm_call_requests` e na linha do tempo da ligação (`crm_call_requested`);
  * - um lead por pedido: o corpo é o envelope de um evento, com um contato e um negócio. Lista em
  *   qualquer ponto do envelope é corpo inválido;
- * - o cabeçalho `Idempotency-Key`, obrigatório: a mesma chave na mesma organização devolve a
- *   resposta do primeiro pedido, sem discar de novo, mesmo que venha numa entrega nova;
+ * - uma chave de idempotência: o cabeçalho `Idempotency-Key`, se vier, ou a entrega assinada do CRM
+ *   (`X-Webhook-Delivery`). A mesma chave na mesma organização devolve a resposta do primeiro
+ *   pedido, sem discar de novo. Sem nenhum dos dois, 400;
  * - uma ligação por entrega do CRM: o CRM repete a mesma entrega quando não recebe 2xx, e a
  *   repetição recebe a mesma resposta, sem discar de novo.
  *
@@ -67,14 +68,21 @@ export async function receiveCrmCallRequest(deps: ServerDeps, organizationId: st
     return refuse(500, "secret_unreadable", "The saved secret does not open with this installation's key. Save the CRM call request again.");
   }
 
+  // A chave de idempotência: o `Idempotency-Key`, quando quem chama manda um; senão, a entrega do
+  // CRM (`X-Webhook-Delivery`), que é assinada e igual em todas as tentativas da mesma execução. A
+  // ação "Chamar webhook" do DeskcommCRM não manda cabeçalho próprio, então o caminho comum é o segundo.
   const deliveryHeader = headers.get("x-webhook-delivery");
+  const idempotencyKey = crmIdempotencyKey(headers.get("idempotency-key") ?? deliveryHeader);
+  if (!idempotencyKey) {
+    return refuse(
+      400,
+      "idempotency_key_required",
+      `Send the Idempotency-Key header, or the X-Webhook-Delivery of the CRM: 1 to ${CRM_IDEMPOTENCY_KEY_MAX} visible characters, the same on every retry of this request.`,
+    );
+  }
+
   const signature = verifyCrmSignature(secret, headers.get("x-webhook-signature"), deliveryHeader, rawBody, deps.clock.now());
   if (signature !== "ok") return refuse(401, `signature_${signature}`, "The request signature does not match the CRM call request secret.");
-
-  const idempotencyKey = crmIdempotencyKey(headers.get("idempotency-key"));
-  if (!idempotencyKey) {
-    return refuse(400, "idempotency_key_required", `Send the Idempotency-Key header: 1 to ${CRM_IDEMPOTENCY_KEY_MAX} visible characters, the same on every retry of this request.`);
-  }
 
   let parsed: z.infer<typeof envelope>;
   try {

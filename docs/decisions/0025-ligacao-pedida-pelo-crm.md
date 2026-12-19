@@ -35,10 +35,12 @@ condições abaixo valem. Cada uma é imposta pelo código, com teste.
    Sem a primeira, `422 no_consent`; sem a segunda, `422 no_consent_version`. Os nomes dos campos, o
    valor e a versão ficam gravados em `crm_call_requests` e aparecem na linha do tempo da ligação
    (evento `crm_call_requested`).
-4. **Uma `Idempotency-Key`.** O cabeçalho é obrigatório (`400 idempotency_key_required` sem ele). A
-   mesma chave na mesma organização devolve a resposta do primeiro pedido, sem discar de novo,
-   mesmo numa entrega nova. Um índice único no banco (organização + chave) segura isso. A entrega do
-   CRM (`X-Webhook-Delivery`) continua com o seu próprio índice único.
+4. **Uma chave de idempotência.** É o cabeçalho `Idempotency-Key`, quando quem chama manda um, ou
+   então a entrega do CRM (`X-Webhook-Delivery`), que é assinada e igual em todas as tentativas da
+   mesma execução da regra. A ação "Chamar webhook" do DeskcommCRM só manda cabeçalhos fixos, então
+   o caminho comum é a entrega. Sem nenhum dos dois, `400 idempotency_key_required`. A mesma chave na
+   mesma organização devolve a resposta do primeiro pedido, sem discar de novo. Um índice único no
+   banco (organização + chave) segura isso, e a entrega continua com o seu próprio índice único.
 5. **Assinatura do segredo da regra**, com carimbo de no máximo 5 minutos, e opção desligada até o
    operador configurar agente, campos e segredo.
 
@@ -49,7 +51,7 @@ condições abaixo valem. Cada uma é imposta pelo código, com teste.
 | Recusar na triagem, como discador | A pessoa que pede retorno pelo formulário é exatamente o caso que a doutrina diz que cabe. Sem a entrada, quem precisa disso monta um caminho fora da checagem |
 | Aceitar o pedido com o campo de autorização só, sem a versão do texto | "Sim" sem o texto aceito não prova o que a pessoa autorizou. Quando o texto do formulário muda, não dá para saber qual valia |
 | Aceitar lote, com um item por lead | Abre a porta para importar lista pelo CRM. Lote é volume, e volume é o que a doutrina impede |
-| Deduplicar só pela entrega do CRM, sem chave | A entrega muda quando a regra roda de novo para o mesmo lead. A chave é de quem pede, e diz "este pedido" |
+| Exigir a `Idempotency-Key` em todo pedido | A ação "Chamar webhook" do DeskcommCRM não tem cabeçalho próprio: todo pedido do CRM voltaria 400. A entrega assinada já é igual em todas as tentativas da mesma execução |
 
 ## Consequências
 
@@ -61,8 +63,11 @@ condições abaixo valem. Cada uma é imposta pelo código, com teste.
 
 **Custos:**
 
-- A regra do CRM precisa mandar o cabeçalho `Idempotency-Key` e trazer os dois campos no negócio. Sem
-  isso, o pedido é recusado, com código, e o CRM mostra a falha na execução da regra.
+- O negócio precisa trazer os dois campos. Sem eles, o pedido é recusado, com código, e o CRM mostra
+  a falha na execução da regra.
+- Sem `Idempotency-Key`, a chave é a entrega: se a regra rodar de novo para o mesmo lead, a entrega
+  nova é um pedido novo. Quem segura a segunda ligação nesse caso é o limite de tentativas por
+  pessoa da política de saída.
 - A versão do texto é o que o CRM manda. O DeskVoice guarda, não confere se o texto existia.
 
 **O que esta decisão não é:** aconselhamento jurídico. Se a autorização vale como base legal no caso

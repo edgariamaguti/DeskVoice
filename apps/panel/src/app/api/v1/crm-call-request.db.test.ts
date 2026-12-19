@@ -30,19 +30,20 @@ const CONFIG = { agentId: "", consentField: "sms_consent", consentVersionField: 
 async function send(
   body: string,
   id: string,
-  options: { secret?: string; stamp?: number; organizationId?: string; deliveryHeader?: string; idempotencyKey?: string | null } = {},
+  options: { secret?: string; stamp?: number; organizationId?: string; deliveryHeader?: string | null; idempotencyKey?: string } = {},
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const stamp = options.stamp ?? Math.floor(panel.clock.at.getTime() / 1000);
   const v1 = createHmac("sha256", options.secret ?? SECRET).update(`${stamp}.${id}.${body}`).digest("hex");
-  const key = options.idempotencyKey === undefined ? `chave-${id}` : options.idempotencyKey;
+  // Como a ação "Chamar webhook" do CRM manda: sem `Idempotency-Key`, a não ser que o teste peça uma.
+  const delivery = options.deliveryHeader === undefined ? id : options.deliveryHeader;
   const response = await request(
     new Request("https://panel.test/api/v1/crm/call-requests/x", {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-webhook-delivery": options.deliveryHeader ?? id,
         "x-webhook-signature": `t=${stamp},v1=${v1}`,
-        ...(key !== null && { "idempotency-key": key }),
+        ...(delivery !== null && { "x-webhook-delivery": delivery }),
+        ...(options.idempotencyKey !== undefined && { "idempotency-key": options.idempotencyKey }),
       },
       body,
     }),
@@ -124,7 +125,7 @@ describe("pedido de ligação pelo CRM", () => {
     expect(await row(id)).toEqual({
       id: first.body.requestId,
       delivery_id: id,
-      idempotency_key: `chave-${id}`,
+      idempotency_key: id,
       call_id: CALL,
       refusal_code: null,
       consent_field: "sms_consent",
@@ -150,8 +151,21 @@ describe("pedido de ligação pelo CRM", () => {
     expect(outboundRequests()).toEqual([]);
   });
 
-  it("sem Idempotency-Key, ou com chave inválida: 400, e nada é pedido nem gravado", async () => {
-    for (const key of [null, "", "com espaço"]) {
+  it("sem Idempotency-Key, a chave é a entrega do CRM: a mesma entrega repetida não disca de novo", async () => {
+    const { id, body } = envelope({ sms_consent: "true" });
+    const first = await send(body, id);
+    expect(first).toEqual({ status: 200, body: { callId: CALL, requestId: expect.any(String) as unknown } });
+    expect(await send(body, id)).toEqual({ status: 200, body: { callId: CALL, requestId: first.body.requestId, repeated: true } });
+    expect(await send(body, id)).toEqual({ status: 200, body: { callId: CALL, requestId: first.body.requestId, repeated: true } });
+    expect(outboundRequests()).toHaveLength(1);
+    expect(await row(id)).toMatchObject({ delivery_id: id, idempotency_key: id });
+  });
+
+  it("sem Idempotency-Key e sem a entrega, ou com chave inválida: 400 idempotency_key_required, e nada é pedido nem gravado", async () => {
+    const none = envelope({ sms_consent: "true" });
+    expect(await send(none.body, none.id, { deliveryHeader: null })).toEqual({ status: 400, body: expect.objectContaining({ code: "idempotency_key_required" }) as unknown });
+    expect(await row(none.id)).toBeUndefined();
+    for (const key of ["", "com espaço"]) {
       const { id, body } = envelope({ sms_consent: "true" });
       expect(await send(body, id, { idempotencyKey: key })).toEqual({ status: 400, body: expect.objectContaining({ code: "idempotency_key_required" }) as unknown });
       expect(await row(id)).toBeUndefined();
@@ -159,10 +173,11 @@ describe("pedido de ligação pelo CRM", () => {
     expect(outboundRequests()).toEqual([]);
   });
 
-  it("a mesma Idempotency-Key numa entrega nova: devolve a primeira resposta, sem discar de novo", async () => {
+  it("com Idempotency-Key, ela vale como chave: a mesma chave numa entrega nova devolve a primeira resposta, sem discar de novo", async () => {
     const one = envelope({ sms_consent: "true" });
     const first = await send(one.body, one.id, { idempotencyKey: "lead-77:pedido-1" });
     expect(first).toMatchObject({ status: 200, body: { callId: CALL } });
+    expect(await row(one.id)).toMatchObject({ delivery_id: one.id, idempotency_key: "lead-77:pedido-1" });
 
     const two = envelope({ sms_consent: "true" }, "+15555550177");
     expect(await send(two.body, two.id, { idempotencyKey: "lead-77:pedido-1" })).toEqual({ status: 200, body: { callId: CALL, requestId: first.body.requestId, repeated: true } });
