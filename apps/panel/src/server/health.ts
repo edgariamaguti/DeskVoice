@@ -12,8 +12,10 @@ import type { WhatsAppCallsView } from "./whatsapp-calls";
  * leu. Quem lê (banco, processo de voz, WAHA) é a rota; aqui só se decide o estado.
  *
  * A ordem é a de quem procura um defeito, de fora para dentro, e é uma decisão de produto: por
- * isso é uma lista escrita aqui, e não descoberta por pasta. Linha nova é peça nova do sistema
- * (contêiner, ligação), que já pede mudança no Compose e no `install/healthcheck.sh`.
+ * isso é uma lista escrita aqui, e não descoberta por pasta. Linha nova costuma ser peça nova do
+ * sistema (contêiner, ligação), que já pede mudança no Compose e no `install/healthcheck.sh`. A
+ * exceção é a linha de uma integração da organização, como `crm_agenda`: ela só aparece para quem
+ * configurou a integração, a rota lê com a sessão, e nem o Compose nem o `healthcheck.sh` mudam.
  */
 export const HEALTH_ORDER = ["panel", "database", "voice", "telephony", "routines", "agent", "trunk", "engine", "whatsapp", "whatsapp_calls", "crm_agenda"] as const;
 export type HealthId = (typeof HEALTH_ORDER)[number];
@@ -226,17 +228,20 @@ export function whatsappCallsLine(
   return view.status === "failed" ? warn("whatsapp_calls_dropped") : warn("whatsapp_calls_no_number");
 }
 
-/** As linhas na ordem de depuração e o pior estado entre elas. Linha ausente (sem sessão) fica de fora. */
 /**
  * A agenda do DeskcommCRM da organização (fatia 1b da issue 330, decisão 0023). Só aparece para quem
  * gravou o endereço do CRM. `unreadable`: o token gravado não abre com a chave desta instalação, e a
  * ligação segue sem as ferramentas de agenda, como a regra 4 da 0023 manda. Sem esta linha, quem
- * marcou as ferramentas na tela não tem como saber que elas não vão para a ligação.
+ * marcou as ferramentas na tela não tem como saber que elas não vão para a ligação. `unchecked`:
+ * outra falha impediu a conferência (configuração malformada, banco); a rota registra o motivo, e a
+ * linha não manda colar o token, porque o token pode estar certo.
  */
-export function crmAgendaLine(state: "ready" | "unreadable"): HealthCheck {
-  return state === "ready" ? ok("crm_agenda_ready") : warn("crm_agenda_unreadable");
+export function crmAgendaLine(state: "ready" | "unreadable" | "unchecked"): HealthCheck {
+  if (state === "ready") return ok("crm_agenda_ready");
+  return state === "unreadable" ? warn("crm_agenda_unreadable") : warn("crm_agenda_unchecked");
 }
 
+/** As linhas na ordem de depuração e o pior estado entre elas. Linha ausente (sem sessão) fica de fora. */
 export function healthReport(lines: Partial<Record<HealthId, HealthCheck>>): { worst: HealthStatus; checks: HealthLine[] } {
   const checks = HEALTH_ORDER.flatMap((id) => {
     const line = lines[id];

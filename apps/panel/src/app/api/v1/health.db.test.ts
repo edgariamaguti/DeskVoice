@@ -129,6 +129,17 @@ describe("system health", () => {
     await save(broken, Buffer.alloc(32, 9), "https://crm.example.com");
     expect(line(await read((await createUser(panel.app, broken, "owner")).cookie), "crm_agenda")).toBe("warn crm_agenda_unreadable");
 
+    // Configuração malformada (sem o endereço de envio) não é token que não abre: a linha não manda
+    // colar o token, e o motivo fica no registro do painel.
+    const malformed = await createOrganization(panel.app, "health crm malformed");
+    await withOrg(panel.app, malformed, (q) =>
+      q.exec("insert into settings (organization_id, key, value, secret) values ($1, 'whatsapp.connector', $2, true)", [
+        malformed,
+        JSON.stringify({ type: "deskcomm", crmUrl: "https://crm.example.com" }),
+      ]),
+    );
+    expect(line(await read((await createUser(panel.app, malformed, "owner")).cookie), "crm_agenda")).toBe("warn crm_agenda_unchecked");
+
     // Sem sessão a linha não existe: ela é da organização.
     expect((await read()).checks.map((check) => check.id)).not.toContain("crm_agenda");
   });

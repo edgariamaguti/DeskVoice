@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Plus } from "@phosphor-icons/react";
+import { Plus } from "@phosphor-icons/react";
 import { useState } from "react";
 import { fill } from "../../../../i18n/locales";
 import en from "../../../../i18n/en/mcp";
@@ -9,6 +9,7 @@ import ptBR from "../../../../i18n/pt-BR/mcp";
 import { useDict, useLocale } from "../../../../i18n/provider";
 import type { ServerTokenCreated, ServerTokenView } from "../../../../server/mcp-server-tokens";
 import { api, useApi } from "../../../../ui/api";
+import { CopyField } from "../../../../ui/copy-field";
 import { useAction, useErrorText } from "../../../../ui/errors";
 import { formatDateTime } from "../../../../ui/format";
 import { Badge, Button, Field, Notice, Panel, TextInput } from "../../../../ui/kit";
@@ -82,7 +83,7 @@ export function McpServerTokenRow({
 }
 
 /** O token recém-criado: o valor em claro só existe aqui, na memória desta tela. */
-export function McpServerTokenCreated({ created, copied, onCopy, onDone }: { created: ServerTokenCreated; copied: boolean; onCopy: () => void; onDone: () => void }) {
+export function McpServerTokenCreated({ created, onDone }: { created: ServerTokenCreated; onDone: () => void }) {
   const t = useDict(ptBR, en, es).serverTokens;
   return (
     <div className="grid gap-3 rounded-md border border-accent bg-surface p-4" data-testid="mcp-server-token-created">
@@ -90,22 +91,11 @@ export function McpServerTokenCreated({ created, copied, onCopy, onDone }: { cre
         <p className="font-bold">{fill(t.createdTitle, { name: created.name })}</p>
         <p className="text-[0.87rem] text-muted">{t.createdBody}</p>
       </div>
-      <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
-        <Field label={t.token}>
-          <TextInput mono readOnly value={created.token} onFocus={(event) => event.target.select()} />
-        </Field>
-        <Button variant="primary" icon={copied ? <Check size={18} weight="bold" aria-hidden /> : <Copy size={18} weight="duotone" aria-hidden />} onClick={onCopy}>
-          {t.copy}
-        </Button>
+      <CopyField label={t.token} value={created.token} copy={t.copy} copied={t.copied}>
         <Button variant="ghost" onClick={onDone}>
           {t.done}
         </Button>
-      </div>
-      {copied ? (
-        <p role="status" className="text-ok">
-          {t.copied}
-        </p>
-      ) : null}
+      </CopyField>
     </div>
   );
 }
@@ -120,14 +110,12 @@ export function McpServerTokens() {
   const revoker = useAction();
   const [name, setName] = useState("");
   const [created, setCreated] = useState<ServerTokenCreated | null>(null);
-  const [copied, setCopied] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
 
   const create = (): void => {
     void creator.run(async () => {
       setCreated(await api<ServerTokenCreated>("/mcp-server-tokens", { body: { name } }));
       setName("");
-      setCopied(false);
       state.reload();
     });
   };
@@ -155,12 +143,7 @@ export function McpServerTokens() {
         ) : null}
 
         {created ? (
-          <McpServerTokenCreated
-            created={created}
-            copied={copied}
-            onCopy={() => void navigator.clipboard.writeText(created.token).then(() => setCopied(true))}
-            onDone={() => setCreated(null)}
-          />
+          <McpServerTokenCreated created={created} onDone={() => setCreated(null)} />
         ) : (
           <form
             className="grid gap-1.5"

@@ -266,4 +266,10 @@ describe("CRM schedule line (slice 1b of issue 330, decision 0023)", () => {
     expect(brief(unreadable)).toBe("warn crm_agenda_unreadable");
     expect(unreadable.action).toBe("crm_agenda_unreadable");
   });
+
+  it("another failure is a warning that does not ask to paste the token again", () => {
+    const unchecked = crmAgendaLine("unchecked");
+    expect(brief(unchecked)).toBe("warn crm_agenda_unchecked");
+    expect(unchecked.action).toBe("crm_agenda_unchecked");
+  });
 });

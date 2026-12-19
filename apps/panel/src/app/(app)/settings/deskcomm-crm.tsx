@@ -64,6 +64,9 @@ export function DeskcommCrm({ saved, canConfigure, onSaved }: { saved: SavedCrm;
   // O resumo como nota no CRM (fatia 3): desligado de fábrica.
   const note = useApi<Setting<boolean>>("/settings/deskcomm.call_note");
   const saveNote = useAction();
+  // Achar e remarcar pelo número de quem liga: desligado de fábrica, porque o número exibido é forjável.
+  const trustCaller = useApi<Setting<boolean>>("/settings/agenda.trust_caller_id");
+  const saveTrustCaller = useAction();
 
   const portText = (port: Port): string => t.crmPort[port];
   const portTone = (port: Port) => (port === "ok" ? "text-ok" : "text-fail");
@@ -141,6 +144,19 @@ export function DeskcommCrm({ saved, canConfigure, onSaved }: { saved: SavedCrm;
             onChange={(next) => void saveNote.run(() => put("deskcomm.call_note", next)).then(note.reload)}
           />
           <ActionStatus action={saveNote} />
+        </div>
+      </div>
+      <div className="grid gap-3 border-t border-line pt-4">
+        <h3 className="font-bold">{t.crmTrustCallerTitle}</h3>
+        <p className="max-w-prose text-muted">{t.crmTrustCallerLead}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Switch
+            label={t.crmTrustCallerSwitch}
+            disabled={!canConfigure || saveTrustCaller.busy}
+            checked={trustCaller.data?.value === true}
+            onChange={(next) => void saveTrustCaller.run(() => put("agenda.trust_caller_id", next)).then(trustCaller.reload)}
+          />
+          <ActionStatus action={saveTrustCaller} />
         </div>
       </div>
       <CrmCallRequest canConfigure={canConfigure} />

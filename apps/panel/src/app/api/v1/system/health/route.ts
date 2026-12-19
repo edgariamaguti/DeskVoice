@@ -1,5 +1,5 @@
 import { queueHealth, withOrg, withSystem, type OrgQuery } from "@deskvoice/core";
-import { hasOrgAgenda, loadOrgAgenda } from "@deskvoice/tools/org-agenda";
+import { ConnectorTokenUnreadableError, hasOrgAgenda, loadOrgAgenda } from "@deskvoice/tools/org-agenda";
 import { ApiError, SESSION_COOKIE, findSession, handlePublic, readCookie, type Session } from "../../../../../server/context";
 import { readEngineKeys } from "../../../../../server/engine-key";
 import { agentLine, anonymousEngineLine, crmAgendaLine, databaseLine, engineLine, healthReport, panelLine, routinesLine, telephonyLine, trunkLine, voiceLine, whatsappCallsLine, whatsappLine, type EngineKeys, type HealthCheck, type HealthId, type RefusedTrunk } from "../../../../../server/health";
@@ -125,8 +125,15 @@ export const GET = handlePublic({}, async ({ request, deps }) => {
       try {
         await org((q) => loadOrgAgenda(q, deps.secretKey, { clock: deps.clock }));
         lines.crm_agenda = crmAgendaLine("ready");
-      } catch {
-        lines.crm_agenda = crmAgendaLine("unreadable");
+      } catch (error) {
+        // Só o token que não abre pede para colar o token de novo. O resto fica registrado aqui, porque
+        // a linha não tem como dizer o motivo sem expor a configuração.
+        if (error instanceof ConnectorTokenUnreadableError) {
+          lines.crm_agenda = crmAgendaLine("unreadable");
+        } else {
+          process.stderr.write(`[panel] health: could not check the CRM schedule: ${error instanceof Error ? error.message : String(error)}\n`);
+          lines.crm_agenda = crmAgendaLine("unchecked");
+        }
       }
     }
   } else if (!database && token) {

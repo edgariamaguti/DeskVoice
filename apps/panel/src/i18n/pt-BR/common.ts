@@ -28,6 +28,8 @@ const common = {
     signOut: "Sair",
     retry: "Tentar de novo",
   },
+  /** Quando o botão de copiar não consegue copiar (o painel por http sem domínio, ou o navegador recusou): o valor fica selecionado no campo. */
+  copyManual: "Não deu para copiar. O valor ficou selecionado no campo: copie à mão.",
   shell: {
     mainNav: "Navegação principal",
     language: "Idioma",

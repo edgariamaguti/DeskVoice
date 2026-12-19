@@ -5,6 +5,9 @@ import type { AgendaClient } from "./agenda";
 import { createDeskcommAgendaClient } from "./deskcomm-agenda";
 import { loadWhatsAppConnector } from "./whatsapp";
 
+// A rota de Saúde separa o token que não abre de outras falhas ao carregar a agenda.
+export { ConnectorTokenUnreadableError } from "./whatsapp";
+
 /**
  * A agenda de uma organização, resolvida pela configuração dela (fatia 1b da #330, regra 1 da resposta
  * de desenho de 24/11/2026; decisão [`0022`](../../../../docs/decisions/0022-conector-com-o-deskcomm-pelo-mcp.md)).

@@ -41,7 +41,7 @@ const installation = {
     linkLabel: "Link do convite (vale 7 dias)",
     linkHint: "Mande o link pelo canal que você usa com o cliente. Ele só aparece agora.",
     copy: "Copiar",
-    copied: "Copiado",
+    copied: "Copiado.",
     close: "Fechar",
     suspend: "Suspender",
     reactivate: "Reativar",

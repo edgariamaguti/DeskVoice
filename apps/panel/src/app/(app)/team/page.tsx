@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Trash, UserPlus, UsersThree, X } from "@phosphor-icons/react";
+import { Trash, UserPlus, UsersThree, X } from "@phosphor-icons/react";
 import { useState, type FormEvent } from "react";
 import enCommon from "../../../i18n/en/common";
 import en from "../../../i18n/en/team";
@@ -11,6 +11,7 @@ import ptBRCommon from "../../../i18n/pt-BR/common";
 import ptBR, { type TeamDictionary } from "../../../i18n/pt-BR/team";
 import { useDict, useLocale } from "../../../i18n/provider";
 import { api, useApi } from "../../../ui/api";
+import { CopyField } from "../../../ui/copy-field";
 import { useAction, useErrorText } from "../../../ui/errors";
 import { formatDateTime, formatPhone } from "../../../ui/format";
 import { Badge, Button, EmptyState, Field, Notice, PageHeader, Panel, Select, Skeleton, TextInput } from "../../../ui/kit";
@@ -159,7 +160,6 @@ export default function TeamPage() {
   const [draft, setDraft] = useState<{ email: string; name: string; role: Role }>({ email: "", name: "", role: "operator" });
   // O link só existe aqui, na memória desta tela: a API não o devolve de novo.
   const [created, setCreated] = useState<{ name: string; link: string } | null>(null);
-  const [copied, setCopied] = useState(false);
   const mayManageOwners = me?.role === "owner";
 
   const submit = (event: FormEvent): void => {
@@ -167,7 +167,6 @@ export default function TeamPage() {
     void create.run(async () => {
       const invite = await api<{ link: string }>("/team/invites", { body: draft });
       setCreated({ name: draft.name, link: invite.link });
-      setCopied(false);
       setOpen(false);
       setDraft({ email: "", name: "", role: "operator" });
       team.reload();
@@ -194,26 +193,11 @@ export default function TeamPage() {
             <h2 className="text-[1.07rem] font-bold">{fill(t.linkTitle, { name: created.name })}</h2>
             <p className="text-muted">{t.linkBody}</p>
           </div>
-          <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
-            <Field label={t.linkLabel}>
-              <TextInput mono readOnly value={created.link} onFocus={(event) => event.target.select()} />
-            </Field>
-            <Button
-              variant="primary"
-              icon={copied ? <Check size={18} weight="bold" aria-hidden /> : <Copy size={18} weight="duotone" aria-hidden />}
-              onClick={() => void navigator.clipboard.writeText(created.link).then(() => setCopied(true))}
-            >
-              {t.copy}
-            </Button>
+          <CopyField label={t.linkLabel} value={created.link} copy={t.copy} copied={t.copied}>
             <Button variant="ghost" onClick={() => setCreated(null)}>
               {t.done}
             </Button>
-          </div>
-          {copied ? (
-            <p role="status" className="text-ok">
-              {t.copied}
-            </p>
-          ) : null}
+          </CopyField>
         </section>
       ) : null}
 

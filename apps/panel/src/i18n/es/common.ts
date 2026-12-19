@@ -30,6 +30,7 @@ const common: CommonDictionary = {
     signOut: "Salir",
     retry: "Intentar de nuevo",
   },
+  copyManual: "No se pudo copiar. El valor quedó seleccionado en el campo: cópielo a mano.",
   shell: {
     mainNav: "Navegación principal",
     language: "Idioma",

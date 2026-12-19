@@ -75,7 +75,7 @@ describe("a tela dos tokens do servidor MCP", () => {
       const html = renderToStaticMarkup(
         createElement(LocaleProvider, {
           locale,
-          children: createElement(McpServerTokenCreated, { created: { ...token, token: "dvm_valor-de-exemplo" }, copied: false, onCopy: noop, onDone: noop }),
+          children: createElement(McpServerTokenCreated, { created: { ...token, token: "dvm_valor-de-exemplo" }, onDone: noop }),
         }),
       );
       expect(html).toContain('value="dvm_valor-de-exemplo"');

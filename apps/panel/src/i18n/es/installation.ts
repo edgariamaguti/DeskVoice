@@ -42,7 +42,7 @@ const installation: InstallationDictionary = {
     linkLabel: "Enlace de la invitación (vale 7 días)",
     linkHint: "Envía el enlace por el canal que usas con el cliente. Solo aparece ahora.",
     copy: "Copiar",
-    copied: "Copiado",
+    copied: "Copiado.",
     close: "Cerrar",
     suspend: "Suspender",
     reactivate: "Reactivar",

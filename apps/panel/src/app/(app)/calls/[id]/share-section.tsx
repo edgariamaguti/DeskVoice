@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, LinkSimple } from "@phosphor-icons/react";
+import { LinkSimple } from "@phosphor-icons/react";
 import { useState } from "react";
 import enCommon from "../../../../i18n/en/common";
 import en from "../../../../i18n/en/share";
@@ -11,9 +11,10 @@ import ptBRCommon from "../../../../i18n/pt-BR/common";
 import ptBR from "../../../../i18n/pt-BR/share";
 import { useDict, useLocale } from "../../../../i18n/provider";
 import { api, useApi } from "../../../../ui/api";
+import { CopyField } from "../../../../ui/copy-field";
 import { useAction, useErrorText } from "../../../../ui/errors";
 import { formatDateTime } from "../../../../ui/format";
-import { Button, Field, Notice, TextInput } from "../../../../ui/kit";
+import { Button, Notice } from "../../../../ui/kit";
 
 interface ShareLinks {
   ttlHours: number;
@@ -40,7 +41,6 @@ export function ShareSection({ id }: { id: string }) {
   const revoker = useAction();
   // O endereço só existe aqui, na memória desta tela: a API não o devolve de novo.
   const [created, setCreated] = useState<Created | null>(null);
-  const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
   if (state.error && !state.data) return <Notice tone="fail">{errorText(state.error)}</Notice>;
@@ -50,7 +50,6 @@ export function ShareSection({ id }: { id: string }) {
   const create = (): void => {
     void creator.run(async () => {
       setCreated(await api<Created>(`/calls/${id}/share`, { body: {} }));
-      setCopied(false);
       state.reload();
     });
   };
@@ -80,26 +79,11 @@ export function ShareSection({ id }: { id: string }) {
             <p className="font-bold">{t.createdTitle}</p>
             <p className="text-[0.85rem] text-muted">{fill(t.createdBody, { until: formatDateTime(created.expiresAt, locale), uses: created.maxUses })}</p>
           </div>
-          <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
-            <Field label={t.linkLabel}>
-              <TextInput mono readOnly value={created.url} onFocus={(event) => event.target.select()} />
-            </Field>
-            <Button
-              variant="primary"
-              icon={copied ? <Check size={18} weight="bold" aria-hidden /> : <Copy size={18} weight="duotone" aria-hidden />}
-              onClick={() => void navigator.clipboard.writeText(created.url).then(() => setCopied(true))}
-            >
-              {t.copy}
-            </Button>
+          <CopyField label={t.linkLabel} value={created.url} copy={t.copy} copied={t.copied}>
             <Button variant="ghost" onClick={() => setCreated(null)}>
               {t.done}
             </Button>
-          </div>
-          {copied ? (
-            <p role="status" className="text-ok">
-              {t.copied}
-            </p>
-          ) : null}
+          </CopyField>
         </div>
       ) : (
         <div>

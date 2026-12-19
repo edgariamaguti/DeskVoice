@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle, CircleNotch, Info, Warning, WarningOctagon } from "@phosphor-icons/react";
-import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, type ButtonHTMLAttributes, type ComponentProps, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
 export type Tone = "neutral" | "accent" | "ok" | "warn" | "fail";
 
@@ -51,7 +51,7 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
 const CONTROL =
   "w-full rounded-xs border border-line-strong bg-surface px-3 text-ink transition-colors duration-[120ms] ease-out placeholder:text-muted/70 hover:border-muted focus:border-accent disabled:bg-sunken disabled:text-muted";
 
-export function TextInput({ mono, className = "", ...rest }: InputHTMLAttributes<HTMLInputElement> & { mono?: boolean }) {
+export function TextInput({ mono, className = "", ...rest }: ComponentProps<"input"> & { mono?: boolean }) {
   return <input {...rest} className={`${CONTROL} h-10 ${mono ? "data" : ""} ${className}`} />;
 }
 

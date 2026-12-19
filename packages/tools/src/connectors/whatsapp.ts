@@ -51,6 +51,18 @@ export async function hasWhatsAppConnector(q: OrgQuery): Promise<boolean> {
   return (await readSetting(q, WHATSAPP_CONNECTOR_KEY)) !== null;
 }
 
+/**
+ * O token gravado não abre com a chave desta instalação (chave trocada depois de gravar, ou valor
+ * corrompido). Tem nome próprio porque é o único erro que quem configura resolve colando o token de
+ * novo; configuração malformada e banco fora do ar seguem como `Error` comum.
+ */
+export class ConnectorTokenUnreadableError extends Error {
+  constructor(cause: unknown) {
+    super(`The saved ${WHATSAPP_CONNECTOR_KEY} token does not open with this installation's key`, { cause });
+    this.name = "ConnectorTokenUnreadableError";
+  }
+}
+
 /** O conector da organização, ou `null` se nenhum foi configurado. Configuração malformada é erro. */
 export async function loadWhatsAppConnector(q: OrgQuery, secretKey: Buffer): Promise<WhatsAppConnector | null> {
   const value = await readSetting(q, WHATSAPP_CONNECTOR_KEY);
@@ -58,7 +70,13 @@ export async function loadWhatsAppConnector(q: OrgQuery, secretKey: Buffer): Pro
   const parsed = stored.safeParse(value);
   if (!parsed.success) throw new Error(`Setting ${WHATSAPP_CONNECTOR_KEY} is malformed: expected { type: 'deskcomm' | 'webhook', url, token, crmUrl?, channelSessionId? } or { type: 'waha' }`);
   if (parsed.data.type === "waha") return { type: "waha", session: wahaSessionName(q.organizationId) };
-  return { ...parsed.data, token: decryptSecret(parsed.data.token, secretKey) };
+  let token: string;
+  try {
+    token = decryptSecret(parsed.data.token, secretKey);
+  } catch (error) {
+    throw new ConnectorTokenUnreadableError(error);
+  }
+  return { ...parsed.data, token };
 }
 
 /**

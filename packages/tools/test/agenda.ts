@@ -1,4 +1,4 @@
-import type { AgendaAppointment, AgendaClient, AgendaFreeSlots, AgendaSlot, BookRequest, FreeSlotsRequest, RescheduleRequest } from "../src/connectors/agenda";
+import type { AgendaAppointment, AgendaClient, AgendaFreeSlots, AgendaSlot, AgendaUpcoming, BookRequest, FreeSlotsRequest, RescheduleRequest, UpcomingRequest } from "../src/connectors/agenda";
 import type { ToolContext } from "../src/types";
 
 /** O momento da ligação nos testes: um instante fixo, nunca o relógio da máquina. */
@@ -15,7 +15,7 @@ export const HORARIOS_LIVRES: AgendaSlot[] = [
  * provar a escrita — e a ausência dela — sem HTTP, sem rede e sem depender do CRM de verdade.
  */
 export interface CrmSimulado extends AgendaClient {
-  readonly pedidos: { horarios: FreeSlotsRequest[]; marcacoes: BookRequest[]; remarcacoes: RescheduleRequest[] };
+  readonly pedidos: { horarios: FreeSlotsRequest[]; marcacoes: BookRequest[]; remarcacoes: RescheduleRequest[]; consultas: UpcomingRequest[] };
   readonly compromissos: Map<string, AgendaAppointment>;
   /** Derruba o CRM simulado: a próxima chamada, e as seguintes, falham como servidor fora do ar. */
   foraDoAr(motivo?: string | Error): void;
@@ -24,7 +24,9 @@ export interface CrmSimulado extends AgendaClient {
 export function crmSimulado(options: { slots?: AgendaSlot[]; timezone?: string; hasMore?: boolean; provisional?: boolean; awaitingConfirmation?: boolean } = {}): CrmSimulado {
   const slots = options.slots ?? HORARIOS_LIVRES;
   const timezone = options.timezone ?? "America/Sao_Paulo";
-  const pedidos = { horarios: [] as FreeSlotsRequest[], marcacoes: [] as BookRequest[], remarcacoes: [] as RescheduleRequest[] };
+  const pedidos = { horarios: [] as FreeSlotsRequest[], marcacoes: [] as BookRequest[], remarcacoes: [] as RescheduleRequest[], consultas: [] as UpcomingRequest[] };
+  /** De quem é cada compromisso: a consulta devolve só os do número que pediu. */
+  const donos = new Map<string, string>();
   const compromissos = new Map<string, AgendaAppointment>();
   const awaitingConfirmation = options.awaitingConfirmation ?? false;
   let falha: Error | null = null;
@@ -51,6 +53,7 @@ export function crmSimulado(options: { slots?: AgendaSlot[]; timezone?: string; 
       proximo += 1;
       const compromisso = { id: `agendamento-${proximo}`, startsAt: pedido.startsAt, awaitingConfirmation };
       compromissos.set(compromisso.id, compromisso);
+      donos.set(compromisso.id, pedido.callerE164);
       return compromisso;
     },
     async reschedule(pedido: RescheduleRequest): Promise<AgendaAppointment> {
@@ -62,6 +65,14 @@ export function crmSimulado(options: { slots?: AgendaSlot[]; timezone?: string; 
       compromissos.set(remarcado.id, remarcado);
       return remarcado;
     },
+    async upcoming(pedido: UpcomingRequest): Promise<AgendaUpcoming> {
+      pedidos.consultas.push(pedido);
+      conferir();
+      const appointments = [...compromissos.values()]
+        .filter((compromisso) => donos.get(compromisso.id) === pedido.callerE164)
+        .map((compromisso) => ({ id: compromisso.id, startsAt: compromisso.startsAt, endsAt: compromisso.startsAt, timezone, awaitingConfirmation: compromisso.awaitingConfirmation }));
+      return { appointments, hasMore: false };
+    },
   };
 }
 
@@ -70,11 +81,13 @@ export const QUEM_LIGOU = "+5531999998888";
 
 /**
  * Contexto de uma ligação: relógio fixo, `say` gravado e banco que só responde o registro da ligação
- * (de onde a marcação lê quem ligou). Qualquer outra consulta reprova o teste.
+ * (de onde a marcação lê quem ligou) e a opção de confiar no número exibido. Qualquer outra consulta
+ * reprova o teste.
  */
 export function contextoDaAgenda(
   language = "pt-BR",
   ligacao: { direction: "inbound" | "outbound"; from_e164: string | null; to_e164: string | null } | null = { direction: "inbound", from_e164: QUEM_LIGOU, to_e164: "+5531300000000" },
+  confiaNoNumero = true,
 ): ToolContext & { said: string[] } {
   const said: string[] = [];
   const naoUsaBanco = async (): Promise<never> => {
@@ -82,6 +95,9 @@ export function contextoDaAgenda(
   };
   const umaLinha = async <T>(sql: string, params?: unknown[]): Promise<T | null> => {
     if (sql === "select direction, from_e164, to_e164 from calls where id = $1" && params?.[0] === "call-1") return ligacao as T | null;
+    if (sql === "select value from settings where organization_id = $1 and key = $2" && params?.[1] === "agenda.trust_caller_id") {
+      return { value: confiaNoNumero } as T;
+    }
     return naoUsaBanco();
   };
   return {

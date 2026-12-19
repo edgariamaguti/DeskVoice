@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createOrganization, openTestDbs } from "../../core/test/helpers";
 import { fakeFetch, fakeLookup, putSetting, secretKey } from "../test/helpers";
 import { AgendaError } from "./connectors/agenda";
-import { hasOrgAgenda, loadOrgAgenda } from "./connectors/org-agenda";
+import { ConnectorTokenUnreadableError, hasOrgAgenda, loadOrgAgenda } from "./connectors/org-agenda";
 
 const { app, owner } = openTestDbs();
 afterAll(async () => {
@@ -68,6 +68,17 @@ describe("a agenda da organização", () => {
 
   it("configuração malformada é erro, e não agenda desligada em silêncio", async () => {
     const id = await org("agenda-malformada", { type: "deskcomm", crmUrl: "https://crm.example.com" });
-    await expect(read(id, (q) => loadOrgAgenda(q, secretKey, { clock }))).rejects.toThrow(/malformed/);
+    const failure = read(id, (q) => loadOrgAgenda(q, secretKey, { clock }));
+    await expect(failure).rejects.toThrow(/malformed/);
+    // Malformada não é token que não abre: a Saúde manda colar o token só no segundo caso.
+    await expect(failure).rejects.not.toBeInstanceOf(ConnectorTokenUnreadableError);
+  });
+
+  it("o token gravado com outra chave tem erro próprio, com a causa e sem o token na mensagem", async () => {
+    const id = await org("agenda-outra-chave", { ...deskcomm("https://crm.example.com", "dsk_segredo"), token: encryptSecret("dsk_segredo", Buffer.alloc(32, 9)) });
+    const error: unknown = await read(id, (q) => loadOrgAgenda(q, secretKey, { clock })).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ConnectorTokenUnreadableError);
+    expect((error as Error).cause).toBeInstanceOf(Error);
+    expect((error as Error).message).not.toContain("dsk_segredo");
   });
 });

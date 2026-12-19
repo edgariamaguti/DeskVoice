@@ -64,6 +64,29 @@ export interface BookRequest {
   callId: string;
 }
 
+/** Os compromissos de quem está na linha. Só o número do registro da ligação, nunca um argumento do modelo. */
+export interface UpcomingRequest {
+  callerE164: string;
+  callId: string;
+}
+
+/** Um compromisso que já existe para quem está na linha, do agora em diante. */
+export interface AgendaUpcomingAppointment {
+  id: string;
+  startsAt: string;
+  endsAt: string;
+  /** O fuso do compromisso, para falar o dia e a hora como a agenda os vê. */
+  timezone: string;
+  /** `true`: a equipe ainda não confirmou este horário. */
+  awaitingConfirmation: boolean;
+}
+
+export interface AgendaUpcoming {
+  appointments: AgendaUpcomingAppointment[];
+  /** `true`: há mais compromissos do que vieram. Lista curta não é "só estes". */
+  hasMore: boolean;
+}
+
 export interface RescheduleRequest {
   appointmentId: string;
   startsAt: string;
@@ -114,4 +137,9 @@ export interface AgendaClient {
   freeSlots(request: FreeSlotsRequest): Promise<AgendaFreeSlots>;
   book(request: BookRequest): Promise<AgendaAppointment>;
   reschedule(request: RescheduleRequest): Promise<AgendaAppointment>;
+  /**
+   * Os compromissos marcados ou à espera de confirmação de quem está na linha, do agora em diante.
+   * Só lê: um número que a agenda não conhece devolve a lista vazia, e nenhum contato é criado.
+   */
+  upcoming(request: UpcomingRequest): Promise<AgendaUpcoming>;
 }

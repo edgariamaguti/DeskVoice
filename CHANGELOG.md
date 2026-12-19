@@ -3,6 +3,28 @@
 O que muda em cada versão do DeskVoice, na voz de quem opera a instalação.
 Este arquivo é montado a partir de `.changes/`; não edite à mão.
 
+## [0.68.0] - 2026-12-19
+
+### Adicionado
+
+- **O agente acha os compromissos de quem está na linha para remarcar** Nova ferramenta de agenda, `agenda_compromissos`, ao lado das outras três: com a agenda do DeskcommCRM ligada, o agente lê os compromissos marcados ou à espera de confirmação de quem está na linha, do agora em diante, pelo número da ligação. É o que faltava para remarcar quando a pessoa liga outro dia: `agenda_remarcar` pede o identificador do compromisso, e até aqui ele só existia na ligação em que o horário foi marcado. A ferramenta só lê. Número que o CRM não conhece devolve a lista vazia e não cria contato, e o agente não afirma que a pessoa não tem horário, porque ela pode ter marcado por outro telefone. Compromisso desmarcado, realizado ou com falta fica de fora. Na ligação recebida, a ferramenta só consulta com a opção "Achar e remarcar os compromissos pelo número de quem liga" ligada, no bloco do CRM em Configurações › WhatsApp. A opção vem desligada, porque o número exibido numa ligação pode ser forjado. Desligada, o agente pergunta o dia e a hora e anota o pedido para a equipe. Na ligação feita pelo agente, ele sempre consulta. Quem já instalou e quer o recurso liga a opção. Crédito: @edgariamaguti.
+
+## [0.67.2] - 2026-12-18
+
+### Corrigido
+
+- **O botão Copiar diz quando não conseguiu copiar** Com o painel aberto por http sem domínio, fora do `localhost`, o navegador não deixa copiar, e o
+  botão Copiar não fazia nada nem avisava. Agora, quando a cópia não acontece, o valor fica
+  selecionado no campo e uma frase diz para copiar à mão. Vale para o link de compartilhamento da
+  ligação, o convite da equipe, o convite do primeiro dono na Instalação e o token do servidor MCP.
+  Nada a configurar. Crédito: @felipe1fan.
+
+## [0.67.1] - 2026-12-18
+
+### Corrigido
+
+- **A linha da agenda do CRM na Saúde só manda colar o token quando o problema é o token** Até aqui, qualquer falha ao conferir a agenda do DeskcommCRM aparecia como "token não abre", inclusive configuração do conector malformada, e mandava colar o token de novo. Agora só o token que não decifra com a chave da instalação dá esse aviso. As outras falhas aparecem como "não deu para conferir agora", e o motivo fica no registro do painel. Crédito: @edgariamaguti.
+
 ## [0.67.0] - 2026-12-17
 
 ### Adicionado

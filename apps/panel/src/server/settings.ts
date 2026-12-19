@@ -321,6 +321,8 @@ export async function settingDefinition(key: string): Promise<Setting | undefine
     "whatsapp.connector": connector,
     // Ausente vale `false`: o envio para quem ligou pede confirmação humana (o número exibido é forjável).
     "whatsapp.trust_caller_id": plain(z.boolean()),
+    // Ausente vale `false`: na ligação recebida, o agente não lê nem remarca compromissos pelo número exibido.
+    "agenda.trust_caller_id": plain(z.boolean()),
     // Ausente vale `false`: o aviso de fim de ligação pelo WhatsApp nasce desligado.
     "whatsapp.notify_owner_on_call_end": plain(z.boolean()),
     "webhooks.allowed": { ...webhooks, saved: dropRemovedWebhooks },
