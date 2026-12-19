@@ -15,11 +15,13 @@ import { put } from "./setting-api";
 interface Saved {
   agentId: string;
   consentField: string;
+  consentVersionField: string;
 }
 
 /**
  * O pedido de ligação pelo CRM (#330): a regra de automação do CRM chama o endereço daqui com a ação
- * "chamar webhook", e o agente escolhido liga para o contato, se o negócio trouxer a autorização.
+ * "chamar webhook", e o agente escolhido liga para o contato, se o negócio trouxer a autorização e a
+ * versão do texto aceito.
  */
 export function CrmCallRequest({ canConfigure }: { canConfigure: boolean }) {
   const t = useDict(ptBR, en, es);
@@ -31,9 +33,11 @@ export function CrmCallRequest({ canConfigure }: { canConfigure: boolean }) {
   const current = saved.data?.value ?? null;
   const [agentId, setAgentId] = useState<string | null>(null);
   const [field, setField] = useState<string | null>(null);
+  const [versionField, setVersionField] = useState<string | null>(null);
   const [secret, setSecret] = useState("");
   const chosenAgent = agentId ?? current?.agentId ?? "";
   const chosenField = field ?? current?.consentField ?? "";
+  const chosenVersionField = versionField ?? current?.consentVersionField ?? "";
   const address = me.data?.organizationId && typeof window !== "undefined" ? `${window.location.origin}/api/v1/crm/call-requests/${me.data.organizationId}` : null;
   const agentName = (id: string): string => agents.data?.find((agent) => agent.id === id)?.name ?? id;
 
@@ -42,14 +46,14 @@ export function CrmCallRequest({ canConfigure }: { canConfigure: boolean }) {
       <h3 className="font-bold">{t.crmCallTitle}</h3>
       <p className="max-w-prose text-muted">{t.crmCallLead}</p>
       <p className="max-w-prose text-muted">{t.crmCallConsent}</p>
-      <p role="status">{current ? fill(t.crmCallOn, { agent: agentName(current.agentId), field: current.consentField }) : t.crmCallOff}</p>
+      <p role="status">{current ? fill(t.crmCallOn, { agent: agentName(current.agentId), field: current.consentField, version: current.consentVersionField }) : t.crmCallOff}</p>
       {address ? <p className="data break-all">{fill(t.crmCallAddress, { url: address })}</p> : null}
       {canConfigure ? (
         <form
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            void save.run(() => put("deskcomm.call_request", { agentId: chosenAgent, consentField: chosenField, ...(secret.trim() && { secret: secret.trim() }) })).then((ok) => {
+            void save.run(() => put("deskcomm.call_request", { agentId: chosenAgent, consentField: chosenField, consentVersionField: chosenVersionField, ...(secret.trim() && { secret: secret.trim() }) })).then((ok) => {
               if (!ok) return;
               setSecret("");
               saved.reload();
@@ -68,6 +72,9 @@ export function CrmCallRequest({ canConfigure }: { canConfigure: boolean }) {
           </Field>
           <Field label={t.crmCallConsentField} hint={t.crmCallConsentFieldHint}>
             <TextInput mono value={chosenField} maxLength={60} required onChange={(event) => setField(event.target.value)} />
+          </Field>
+          <Field label={t.crmCallVersionField} hint={t.crmCallVersionFieldHint}>
+            <TextInput mono value={chosenVersionField} maxLength={60} required onChange={(event) => setVersionField(event.target.value)} />
           </Field>
           <Field label={t.crmCallSecret} hint={t.crmCallSecretHint}>
             <TextInput type="password" autoComplete="new-password" value={secret} minLength={16} maxLength={200} required={!current} onChange={(event) => setSecret(event.target.value)} />

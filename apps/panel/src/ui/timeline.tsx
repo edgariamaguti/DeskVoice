@@ -708,6 +708,19 @@ export function Timeline({
           ),
         };
       }
+      case "crm_call_requested":
+        // A ligação pedida pelo CRM (#330): a prova da autorização, como veio no pedido.
+        return {
+          ...base,
+          tone: "neutral",
+          icon: PhoneOutgoing,
+          body: (
+            <Card title={e.crm_call_requested}>
+              <p className="data">{fill(e.crm_call_requested_consent, { field: text(p.consentField), value: text(p.consentValue) })}</p>
+              <p className="data">{fill(e.crm_call_requested_version, { field: text(p.consentVersionField), version: text(p.consentVersion) })}</p>
+            </Card>
+          ),
+        };
       case "crm_note_skipped":
         // O conector deixou de ser o do CRM: a opção vale como desligada. Não é falha.
         return { ...base, tone: "neutral", icon: MinusCircle, body: <Quiet>{e.crm_note_skipped}</Quiet> };

@@ -1,4 +1,4 @@
-import { CRM_CALL_REQUEST_SETTING, crmConsentGranted, decryptSecret, toE164, verifyCrmSignature, withOrg } from "@deskvoice/core";
+import { CRM_CALL_REQUEST_SETTING, CRM_IDEMPOTENCY_KEY_MAX, crmConsentGranted, crmConsentVersion, crmIdempotencyKey, decryptSecret, recordEvent, toE164, verifyCrmSignature, withOrg, type OrgQuery } from "@deskvoice/core";
 import { z } from "zod";
 import { ApiError, type ServerDeps } from "./context";
 import { storedCrmCallRequest } from "./settings";
@@ -15,6 +15,13 @@ import { callIdSchema, voiceRequest } from "./voice";
  * - a assinatura do CRM, com carimbo de no máximo 5 minutos;
  * - a autorização da pessoa, lida no campo do negócio que o operador escolheu. Só um valor
  *   afirmativo explícito conta;
+ * - a versão do texto que a pessoa aceitou, lida no outro campo escolhido. Sem ela, não liga: a
+ *   autorização sem o texto não prova o que foi aceito. Campo, valor e versão ficam gravados em
+ *   `crm_call_requests` e na linha do tempo da ligação (`crm_call_requested`);
+ * - um lead por pedido: o corpo é o envelope de um evento, com um contato e um negócio. Lista em
+ *   qualquer ponto do envelope é corpo inválido;
+ * - o cabeçalho `Idempotency-Key`, obrigatório: a mesma chave na mesma organização devolve a
+ *   resposta do primeiro pedido, sem discar de novo, mesmo que venha numa entrega nova;
  * - uma ligação por entrega do CRM: o CRM repete a mesma entrega quando não recebe 2xx, e a
  *   repetição recebe a mesma resposta, sem discar de novo.
  *
@@ -64,48 +71,91 @@ export async function receiveCrmCallRequest(deps: ServerDeps, organizationId: st
   const signature = verifyCrmSignature(secret, headers.get("x-webhook-signature"), deliveryHeader, rawBody, deps.clock.now());
   if (signature !== "ok") return refuse(401, `signature_${signature}`, "The request signature does not match the CRM call request secret.");
 
+  const idempotencyKey = crmIdempotencyKey(headers.get("idempotency-key"));
+  if (!idempotencyKey) {
+    return refuse(400, "idempotency_key_required", `Send the Idempotency-Key header: 1 to ${CRM_IDEMPOTENCY_KEY_MAX} visible characters, the same on every retry of this request.`);
+  }
+
   let parsed: z.infer<typeof envelope>;
   try {
     parsed = envelope.parse(JSON.parse(rawBody));
   } catch {
-    return refuse(400, "invalid_body", "The request body is not the CRM automation envelope.");
+    return refuse(400, "invalid_body", "The request body is not the envelope of one CRM event, with one contact and one deal. Lists are not accepted.");
   }
-  if (parsed.delivery_id !== deliveryHeader) return refuse(400, "invalid_body", "The delivery in the body is not the one that was signed.");
+  const deliveryId = parsed.delivery_id;
+  if (deliveryId !== deliveryHeader) return refuse(400, "invalid_body", "The delivery in the body is not the one that was signed.");
+
+  // A chave já usada, ou a entrega repetida, recebe a resposta do primeiro pedido, antes de qualquer
+  // outra conferência: o que aconteceu da primeira vez não muda.
+  const earlier = await withOrg(deps.db, organizationId, (q) => findEarlier(q, idempotencyKey, deliveryId));
+  if (earlier) return replay(earlier);
 
   const phone = parsed.data.contact?.phone_number ? toE164(parsed.data.contact.phone_number) : null;
   if (!phone) return refuse(422, "invalid_number", "The contact of this event has no valid phone number.");
-  if (!crmConsentGranted(parsed.data.lead?.custom_fields?.[config.data.consentField])) {
-    log(organizationId, `delivery ${parsed.delivery_id} refused: no consent in field "${config.data.consentField}"`);
-    return refuse(422, "no_consent", `The deal has no affirmative answer in the "${config.data.consentField}" field, so the agent does not call.`);
+  const fields = parsed.data.lead?.custom_fields;
+  const { consentField, consentVersionField } = config.data;
+  const consentValue = fields?.[consentField];
+  if (!crmConsentGranted(consentValue)) {
+    log(organizationId, `delivery ${deliveryId} refused: no consent in field "${consentField}"`);
+    return refuse(422, "no_consent", `The deal has no affirmative answer in the "${consentField}" field, so the agent does not call.`);
   }
+  const consentVersion = crmConsentVersion(fields?.[consentVersionField]);
+  if (!consentVersion) {
+    log(organizationId, `delivery ${deliveryId} refused: no consent text version in field "${consentVersionField}"`);
+    return refuse(422, "no_consent_version", `The deal has no version of the accepted consent text in the "${consentVersionField}" field, so the agent does not call.`);
+  }
+  const proof = { consentField, consentValue: String(consentValue).trim(), consentVersionField, consentVersion };
 
-  // Uma linha por entrega, antes de discar: a repetição do CRM acha a linha e não disca de novo.
+  // Uma linha por chave e por entrega, antes de discar: o pedido repetido acha a linha e não disca
+  // de novo. O conflito em qualquer um dos dois índices únicos cai aqui.
   const claimed = await withOrg(deps.db, organizationId, async (q) => {
-    const fresh = await q.one<{ id: string }>("insert into crm_call_requests (organization_id, delivery_id) values ($1, $2) on conflict (organization_id, delivery_id) do nothing returning id", [organizationId, parsed.delivery_id]);
-    if (fresh) return { fresh: true as const };
-    const seen = await q.one<{ call_id: string | null; refusal_code: string | null }>("select call_id, refusal_code from crm_call_requests where delivery_id = $1", [parsed.delivery_id]);
-    return { fresh: false as const, seen };
+    const fresh = await q.one<{ id: string }>(
+      `insert into crm_call_requests (organization_id, delivery_id, idempotency_key, consent_field, consent_value, consent_version_field, consent_version)
+       values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing returning id`,
+      [organizationId, deliveryId, idempotencyKey, proof.consentField, proof.consentValue, proof.consentVersionField, proof.consentVersion],
+    );
+    if (fresh) return { fresh: true as const, requestId: fresh.id };
+    return { fresh: false as const, seen: await findEarlier(q, idempotencyKey, deliveryId) };
   });
-  if (!claimed.fresh) {
-    if (claimed.seen?.call_id) return answer(200, { callId: claimed.seen.call_id, repeated: true });
-    if (claimed.seen?.refusal_code) return refuse(422, claimed.seen.refusal_code, "This delivery was already refused by the outbound policy.");
-    return refuse(409, "in_progress", "This delivery is already being handled.");
-  }
+  if (!claimed.fresh) return claimed.seen ? replay(claimed.seen) : refuse(409, "in_progress", "This request is already being handled.");
+  const { requestId } = claimed;
 
   try {
     const { callId } = await voiceRequest(deps, "POST", "/calls/outbound", callIdSchema, { organizationId, agentId: config.data.agentId, toE164: phone });
-    await withOrg(deps.db, organizationId, (q) => q.exec("update crm_call_requests set call_id = $2 where delivery_id = $1", [parsed.delivery_id, callId]));
-    return answer(200, { callId });
+    await withOrg(deps.db, organizationId, async (q) => {
+      await q.exec("update crm_call_requests set call_id = $2 where id = $1", [requestId, callId]);
+      // A prova da autorização na linha do tempo da ligação, no mesmo commit da ligação gravada.
+      await recordEvent(q, callId, "crm_call_requested", { requestId, ...proof }, deps.clock.now());
+    });
+    return answer(200, { callId, requestId });
   } catch (error) {
     if (error instanceof ApiError && error.status === 422) {
       // A política recusou: a chamada `refused` já está gravada no processo de voz.
-      await withOrg(deps.db, organizationId, (q) => q.exec("update crm_call_requests set refusal_code = $2 where delivery_id = $1", [parsed.delivery_id, error.code.slice(0, 60)]));
-      return refuse(422, error.code, error.message);
+      await withOrg(deps.db, organizationId, (q) => q.exec("update crm_call_requests set refusal_code = $2 where id = $1", [requestId, error.code.slice(0, 60)]));
+      return answer(422, { code: error.code, message: error.message, requestId });
     }
-    // O processo de voz não respondeu: a entrega fica livre para a repetição do CRM tentar de novo.
-    await withOrg(deps.db, organizationId, (q) => q.exec("delete from crm_call_requests where delivery_id = $1 and call_id is null and refusal_code is null", [parsed.delivery_id]));
+    // O processo de voz não respondeu: a chave e a entrega ficam livres para a repetição do CRM.
+    await withOrg(deps.db, organizationId, (q) => q.exec("delete from crm_call_requests where id = $1 and call_id is null and refusal_code is null", [requestId]));
     const message = error instanceof Error ? error.message : String(error);
-    log(organizationId, `delivery ${parsed.delivery_id} not placed: ${message}`);
+    log(organizationId, `delivery ${deliveryId} not placed: ${message}`);
     return refuse(502, "voice_unavailable", "The voice process did not answer. The CRM will try again.");
   }
+}
+
+interface Earlier {
+  id: string;
+  call_id: string | null;
+  refusal_code: string | null;
+}
+
+/** O primeiro pedido com esta chave ou esta entrega, nesta organização. */
+function findEarlier(q: OrgQuery, idempotencyKey: string, deliveryId: string): Promise<Earlier | null> {
+  return q.one<Earlier>("select id, call_id, refusal_code from crm_call_requests where idempotency_key = $1 or delivery_id = $2 order by created_at limit 1", [idempotencyKey, deliveryId]);
+}
+
+/** A resposta do primeiro pedido, com o mesmo status e a mesma ligação, marcada como repetida. */
+function replay(earlier: Earlier): CrmCallRequestAnswer {
+  if (earlier.call_id) return answer(200, { callId: earlier.call_id, requestId: earlier.id, repeated: true });
+  if (earlier.refusal_code) return answer(422, { code: earlier.refusal_code, message: "This request was already refused by the outbound policy.", requestId: earlier.id, repeated: true });
+  return refuse(409, "in_progress", "This request is already being handled.");
 }

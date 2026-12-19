@@ -93,6 +93,9 @@ export const CALL_EVENT_KINDS = [
   "crm_note_failed",
   // O conector deixou de ser o `deskcomm` com o CRM: a opção vale como desligada, e nada foi enviado.
   "crm_note_skipped",
+  // A ligação saiu a pedido do CRM (#330): `{ requestId, consentField, consentValue, consentVersionField,
+  // consentVersion }`, a prova da autorização como veio no pedido. Sem telefone.
+  "crm_call_requested",
   "transcriber_failed",
   // Uma peça do motor pipeline (R5) falhou sem encerrar a ligação: o cérebro num pedido, ou o aviso da transcrição.
   "pipeline_turn_failed",

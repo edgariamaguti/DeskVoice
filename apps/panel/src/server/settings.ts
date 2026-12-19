@@ -281,15 +281,16 @@ const crmCallNote: Setting = {
   },
 };
 
-// O pedido de ligação pelo CRM (#330): o agente que liga, o campo do negócio que traz a autorização
-// e o segredo da assinatura da ação "chamar webhook" do CRM. O segredo é pedido na primeira gravação
+// O pedido de ligação pelo CRM (#330): o agente que liga, o campo do negócio que traz a autorização,
+// o campo que traz a versão do texto que a pessoa aceitou e o segredo da assinatura da ação "chamar webhook" do CRM. O segredo é pedido na primeira gravação
 // e depois só quando se quer trocar; nunca volta na leitura. Apagar (valor nulo) desliga a entrada.
 const crmCallRequestInput = z.object({
   agentId: z.uuid(),
   consentField: z.string().trim().min(1).max(CRM_CONSENT_FIELD_MAX),
+  consentVersionField: z.string().trim().min(1).max(CRM_CONSENT_FIELD_MAX),
   secret: z.string().trim().min(16).max(200).optional(),
 });
-export const storedCrmCallRequest = z.object({ agentId: z.uuid(), consentField: z.string().min(1), secretEnc: z.string().min(1) });
+export const storedCrmCallRequest = z.object({ agentId: z.uuid(), consentField: z.string().min(1), consentVersionField: z.string().min(1), secretEnc: z.string().min(1) });
 const crmCallRequest: Setting = {
   ...setting<z.infer<typeof crmCallRequestInput>>({
     schema: crmCallRequestInput,
@@ -297,11 +298,13 @@ const crmCallRequest: Setting = {
     store(value, key, previous) {
       const secretEnc = value.secret ? encryptSecret(value.secret, key) : storedCrmCallRequest.safeParse(previous).data?.secretEnc;
       if (secretEnc === undefined) throw new ApiError(400, "secret_required", "Enter the secret that the CRM rule signs with.");
-      return { agentId: value.agentId, consentField: value.consentField, secretEnc };
+      return { agentId: value.agentId, consentField: value.consentField, consentVersionField: value.consentVersionField, secretEnc };
     },
     view(stored) {
       const parsed = storedCrmCallRequest.safeParse(stored);
-      return parsed.success ? { agentId: parsed.data.agentId, consentField: parsed.data.consentField, secret: CONFIGURED } : null;
+      return parsed.success
+        ? { agentId: parsed.data.agentId, consentField: parsed.data.consentField, consentVersionField: parsed.data.consentVersionField, secret: CONFIGURED }
+        : null;
     },
   }),
   async check(input, q) {
